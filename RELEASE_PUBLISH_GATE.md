@@ -108,3 +108,35 @@
 - 크기만 같다는 이유로 동일 APK라고 판단하지 않는다. SHA-256을 비교한다.
 - 자산 ID가 바뀌었는데 자산 객체가 그대로였다고 보고하지 않는다.
 - 실제로 끝나지 않은 작업을 완료라고 보고하지 않는다.
+
+
+## 6. v1.1.1 공식 업데이트 — 실제 성공 이력
+
+2026-12-01에 1.1.0 기준 소스에서 ImageGen 서비스 자동 복구 및 생성 이미지 URL 경로 수정을 반영하고, 동일 패키지·동일 서명으로 1.1.1을 공식 게시했다.
+
+- 수정 저장소/브랜치: `wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV` / `work`
+- 기준 소스: 1.1.0 코드 커밋 `d110b02147a31a1b57c0eaf8df318d28292fff0f`
+- 최종 수정 소스 커밋: `e3e3a3a5635155c5201646ced23962e0f61deae7`
+- 게시 메타데이터 커밋: `066255122624cc8de93adaaf7e7bde315e5d2a73`
+- Android validation run: `46759253341` — `completed / success`
+- Official publish run: `46760072340` — `completed / success`
+- 패키지: `com.wayward.launcher.official` (1.1.0과 동일)
+- versionName/code: `1.1.1 / 1002`
+- APK: 10,294,491 bytes
+- APK SHA-256: `b6e3fc0603a3a62ab00d34e031b0647145cb3b143b40d51da4c96d266931168e`
+- 기존 서명 SHA-1: `D9BE7443EB247D27C958CC4250D7F5D1E078F740` (1.1.0과 동일)
+- 최종 릴리즈: https://github.com/wal-studio/WAL-Official-Releases/releases/tag/v1.1.1
+
+수정 범위:
+1. ImageGen 서비스 시작 구성을 SharedPreferences에 동기 저장하고, 서비스가 프로세스/업데이트로 종료된 뒤 다음 런처 실행에서 복구한다. 기존 1.1.0은 시작 구성을 영구 저장하지 않았으므로 이전 상태 파일에서 실행 중/비정상 종료 세션만 식별하여 복구 구성을 마이그레이션한다. 사용자가 명시적으로 서비스를 끈 상태는 자동 복구 대상으로 취급하지 않는다.
+2. 생성 API 전달 전 `127.0.0.1:8190/api/image/health`에 실시간 HTTP 확인을 수행한다. 실제 준비가 안 된 요청은 503으로 중단하고 복구를 시도하며, 준비 전 생성 요청을 무작정 전달하지 않는다.
+3. 이미 `__wayward_generated__` 경로가 붙은 URL 또는 중첩으로 반복된 URL도 한 번의 정규 경로로 변환한다. 정규화한 실제 파일 경로를 기존 generated-image handler에 넘긴다.
+
+게시 재현 순서:
+1. 1.1.0 코드 커밋을 기준으로 최소 변경 후 branch `work`에 반영한다.
+2. Android validation workflow에서 계약 테스트, APK 빌드, 공식 패키지 메타데이터, 자산 매니페스트, 기존 서명 지문을 확인한다.
+3. 성공한 validation run의 artifact ID와 APK digest를 `release/official-release-publish.json`에 기록한다.
+4. 커밋 메시지에 `[request-official-release]`를 포함해 기존 `official-release.yml` 게시 workflow를 실행한다.
+5. workflow 성공 후 `WAL-Official-Releases`의 `v1.1.1` Release API에서 공개 상태, 본문, 세 자산, 크기, digest를 재조회한다.
+
+검증 한계: 해당 CI는 Windows PC runner에서 수행되어 Android 기기/에뮬레이터 instrumentation 단계는 실행하지 않았다. 소스 회귀 계약, Android 빌드, manifest/package, 자산 매니페스트, APK 서명은 성공했지만, 실제 단말에서 자동 업데이트 직후 서비스 재기동 및 1.0.12 생성 이미지 표시를 재현한 검증으로 기록해서는 안 된다.
