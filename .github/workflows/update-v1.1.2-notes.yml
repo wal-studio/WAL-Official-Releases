@@ -1,0 +1,27 @@
+name: Update v1.1.2 release notes
+on:
+  push:
+    paths:
+      - ".github/workflows/update-v1.1.2-notes.yml"
+permissions:
+  contents: write
+jobs:
+  update-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update published release description
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<'EOF'
+          **WAL Android Launcher 1.1.2 업데이트**
+
+          - 이미지 생성 오류 수정
+          - NovelAI 이미지 생성 개선
+          - 이미지 생성 결과 처리 개선
+
+          ※ 유료 NovelAI 토큰을 이용한 실사용 검증은 아직 진행되지 않았습니다. 문제가 발생하면 진단 자료를 보내주세요. 빠르게 개선하겠습니다.
+
+          기존 앱을 삭제하지 않고 업데이트하면 됩니다.
+          EOF
+          gh release edit v1.1.2 --repo wal-studio/WAL-Official-Releases --notes-file release-notes.md
