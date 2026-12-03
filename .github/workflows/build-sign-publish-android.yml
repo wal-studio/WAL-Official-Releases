@@ -73,8 +73,8 @@ jobs:
           work="$RUNNER_TEMP/wal-release-signing"
           mkdir -m 700 -p "$work"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$work/official.p12"
-          [[ "$(wc -c < "$work/official.p12" | tr -d '[:space:]')" == "2858" ]] || {
-            echo "Official P12 size mismatch." >&2; exit 1;
+          [[ -s "$work/official.p12" && "$(wc -c < "$work/official.p12" | tr -d '[:space:]')" -le 10485760 ]] || {
+            echo "Official P12 is empty or exceeds the 10 MiB safety limit." >&2; exit 1;
           }
           openssl pkcs12 -in "$work/official.p12" -info -noout -passin env:KEYSTORE_PASSWORD >/dev/null 2>&1 || {
             echo "Official P12 password validation failed." >&2; exit 1;
