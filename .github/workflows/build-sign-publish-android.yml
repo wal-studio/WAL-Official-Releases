@@ -30,6 +30,7 @@ jobs:
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name }}
+      SOURCE_REF: ${{ inputs.source_ref }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout Android source
@@ -120,7 +121,7 @@ jobs:
           cd ../release-assets
           sha256sum "WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.apk" > SHA256SUMS.txt
           sha256="$(awk '{print $1}' SHA256SUMS.txt)"
-          jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "$WAL_OFFICIAL_VERSION_NAME" --arg signerSha1 "$WAL_SIGNER_SHA1" --arg sha256 "$sha256" --arg sourceRef "${{ inputs.source_ref }}" --arg sourceCommit "${{ github.sha }}" --argjson versionCode "$WAL_VERSION_CODE" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,signerSha1:$signerSha1,sha256:$sha256,sourceRepository:"wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV",sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > "WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.release.json"
+          jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "$WAL_OFFICIAL_VERSION_NAME" --arg signerSha1 "$WAL_SIGNER_SHA1" --arg sha256 "$sha256" --arg sourceRef "$SOURCE_REF" --arg sourceCommit "$(git -C source rev-parse HEAD)" --argjson versionCode "$WAL_VERSION_CODE" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,signerSha1:$signerSha1,sha256:$sha256,sourceRepository:"wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV",sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > "WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.release.json"
           echo "APK SHA-256: $sha256" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer SHA-1: $WAL_SIGNER_SHA1" >> "$GITHUB_STEP_SUMMARY"
 
