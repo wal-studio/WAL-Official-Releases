@@ -45,15 +45,20 @@ jobs:
       KEY_ALIAS: wayward-release
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name || '1.2.0' }}
       WAL_OFFICIAL_VERSION_CODE: ${{ inputs.version_code || '1100' }}
-      SOURCE_REF: ${{ inputs.source_ref || 'work' }}
+      SOURCE_REF: ${{ inputs.source_ref || 'b3f1cdeeca984f92bacc48af7e2011a20a19202f' }}
+      SOURCE_ARCHIVE_TAG: wal-source-1.2.0-b3f1cdeeca984f92bacc48af7e2011a20a19202f
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout Android source
-        uses: actions/checkout@v4
-        with:
-          repository: wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV
-          ref: ${{ inputs.source_ref }}
-          path: source
+      - name: Download exact private work source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source-archive" source
+          gh release download "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "WAL-Work-Source-$SOURCE_REF.zip" --dir "$RUNNER_TEMP/source-archive"
+          unzip -q "$RUNNER_TEMP/source-archive/WAL-Work-Source-$SOURCE_REF.zip" -d source
+          printf '%s\\n' "$SOURCE_REF" > source/SOURCE_COMMIT.txt
+          test -s source/app/build.gradle
+          test -s source/app/src/main/assets/imagegen-backend/wayward-imagegen/src/server.ts
 
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
