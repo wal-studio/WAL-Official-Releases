@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   build-sign-publish:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Windows, X64, wal-android]
     timeout-minutes: 45
     env:
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -36,15 +36,34 @@ jobs:
       KEY_ALIAS: wayward-release
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name }}
       SOURCE_REF: ${{ inputs.source_ref }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout Android source
-        uses: actions/checkout@v4
-        with:
-          repository: wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV
-          ref: ${{ inputs.source_ref }}
-          path: source
-          token: ${{ secrets.WAL_RELEASE_PUBLISH_TOKEN || github.token }}
+        shell: pwsh
+        env:
+          SOURCE_REF: ${{ inputs.source_ref }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
+          Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+          gh auth status --hostname github.com
+          $source = Join-Path $env:GITHUB_WORKSPACE 'source'
+          if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source -Recurse -Force }
+          gh repo clone wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV $source -- --filter=blob:none
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the private Android source using the PC runner GitHub CLI session.' }
+          git -C $source fetch --depth=1 origin $env:SOURCE_REF
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the exact Android source commit.' }
+          git -C $source checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the exact Android source commit.' }
+          $actual = (git -C $source rev-parse HEAD).Trim()
+          if ($actual -ne $env:SOURCE_REF) { throw "Source SHA mismatch: expected $env:SOURCE_REF, got $actual" }
+          Write-Host "Checked out exact Android source commit $actual."
+
+      - name: Prefer Git Bash over WSL bash
+        shell: pwsh
+        run: |
+          $gitBash = 'C:\Program Files\Git\bin'
+          if (-not (Test-Path (Join-Path $gitBash 'bash.exe'))) { throw "Git Bash not found at $gitBash" }
+          Add-Content -Path $env:GITHUB_PATH -Value $gitBash
 
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
@@ -112,25 +131,57 @@ jobs:
 
       - name: Verify package, version and official signing certificate
         working-directory: source
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          apk="app/build/outputs/apk/official/app-official.apk"
-          test -s "$apk"
-          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")"
-          grep -F "package: name='com.wayward.launcher.official' versionCode='$WAL_VERSION_CODE' versionName='$WAL_OFFICIAL_VERSION_NAME'" <<< "$badging"
-          signing="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")"
-          fingerprint="$(awk 'tolower($0) ~ /signer #1 certificate sha-1 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(":", ""); print toupper($0) }' <<< "$signing")"
-          [[ "$fingerprint" == "$WAL_SIGNER_SHA1" ]] || { echo "APK signer mismatch." >&2; exit 1; }
-          mkdir -p ../release-assets
-          cp "$apk" "../release-assets/WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.apk"
-          cd ../release-assets
-          sha256sum "WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.apk" > SHA256SUMS.txt
-          sha256="$(awk '{print $1}' SHA256SUMS.txt)"
-          jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "$WAL_OFFICIAL_VERSION_NAME" --arg signerSha1 "$WAL_SIGNER_SHA1" --arg sha256 "$sha256" --arg sourceRef "$SOURCE_REF" --arg sourceCommit "$(git -C source rev-parse HEAD)" --argjson versionCode "$WAL_VERSION_CODE" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,signerSha1:$signerSha1,sha256:$sha256,sourceRepository:"wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV",sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > "WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.release.json"
-          echo "APK SHA-256: $sha256" >> "$GITHUB_STEP_SUMMARY"
-          echo "Signer SHA-1: $WAL_SIGNER_SHA1" >> "$GITHUB_STEP_SUMMARY"
+          $ErrorActionPreference = 'Stop'
+          $apk = Join-Path $env:GITHUB_WORKSPACE 'source/app/build/outputs/apk/official/app-official.apk'
+          if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Official APK not found: $apk" }
+          $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/35.0.0'
+          $aapt = Join-Path $buildTools 'aapt.exe'
+          $apksigner = Join-Path $buildTools 'apksigner.bat'
+          $badging = (& $aapt dump badging $apk 2>&1) -join "`n"
+          $expectedBadging = "package: name='com.wayward.launcher.official' versionCode='$env:WAL_VERSION_CODE' versionName='$env:WAL_OFFICIAL_VERSION_NAME'"
+          if (-not $badging.Contains($expectedBadging)) { throw "Package/version mismatch. Expected: $expectedBadging" }
+          $signing = (& $apksigner verify --verbose --print-certs $apk 2>&1) -join "`n"
+          if ($LASTEXITCODE -ne 0) { throw "apksigner verification failed: $signing" }
+          $match = [regex]::Match($signing, 'Signer #1 certificate SHA-1 digest:\s*([0-9a-fA-F:]+)')
+          if (-not $match.Success) { throw "Signer SHA-1 not found in apksigner output: $signing" }
+          $fingerprint = ($match.Groups[1].Value -replace ':','').ToUpperInvariant()
+          if ($fingerprint -ne $env:WAL_SIGNER_SHA1) { throw "APK signer mismatch: $fingerprint" }
+          $outputDir = Join-Path $env:GITHUB_WORKSPACE 'release-assets'
+          New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+          $apkName = "WAL-Android-Launcher-$env:WAL_OFFICIAL_VERSION_NAME.apk"
+          $outputApk = Join-Path $outputDir $apkName
+          Copy-Item -LiteralPath $apk -Destination $outputApk -Force
+          $sha256 = (Get-FileHash -LiteralPath $outputApk -Algorithm SHA256).Hash.ToLowerInvariant()
+          @("$sha256  $apkName") | Set-Content -LiteralPath (Join-Path $outputDir 'SHA256SUMS.txt') -Encoding ascii
+          $manifest = [ordered]@{
+            packageName = 'com.wayward.launcher.official'
+            versionName = $env:WAL_OFFICIAL_VERSION_NAME
+            versionCode = [int]$env:WAL_VERSION_CODE
+            signerSha1 = $fingerprint
+            sha256 = $sha256
+            sourceRepository = 'wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV'
+            sourceRef = $env:SOURCE_REF
+            sourceCommit = (git -C (Join-Path $env:GITHUB_WORKSPACE 'source') rev-parse HEAD).Trim()
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $outputDir "WAL-Android-Launcher-$env:WAL_OFFICIAL_VERSION_NAME.release.json") -Encoding utf8
+          $runnerRoot = Split-Path -Parent (Split-Path -Parent $env:RUNNER_TEMP)
+          $pcDir = Join-Path $runnerRoot ("Wayward-APK-Exports/Official-Prepublication-" + $env:GITHUB_RUN_ID)
+          New-Item -ItemType Directory -Force -Path $pcDir | Out-Null
+          Copy-Item -LiteralPath $outputApk -Destination (Join-Path $pcDir $apkName) -Force
+          Copy-Item -LiteralPath (Join-Path $outputDir 'SHA256SUMS.txt') -Destination $pcDir -Force
+          Copy-Item -LiteralPath (Join-Path $outputDir "WAL-Android-Launcher-$env:WAL_OFFICIAL_VERSION_NAME.release.json") -Destination $pcDir -Force
+          Write-Host "APK SHA-256: $sha256"
+          Write-Host "Signer SHA-1: $fingerprint"
+          Write-Host "PC artifact copy: $pcDir"
 
+      - name: Remove temporary signing material
+        if: always()
+        shell: pwsh
+        run: |
+          $signingDir = Join-Path $env:RUNNER_TEMP 'wal-release-signing'
+          if (Test-Path -LiteralPath $signingDir) { Remove-Item -LiteralPath $signingDir -Recurse -Force }
       - name: Upload verified signed APK candidate (unpublished)
         if: ${{ success() }}
         uses: actions/upload-artifact@v4
@@ -143,6 +194,8 @@ jobs:
       - name: Publish Official GitHub Release
         if: ${{ inputs.publish_release }}
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="v$WAL_OFFICIAL_VERSION_NAME"
