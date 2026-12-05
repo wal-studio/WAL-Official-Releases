@@ -13,6 +13,11 @@ on:
         required: true
         default: "1.1.3"
         type: string
+      publish_release:
+        description: Publish a GitHub Release after verification (leave false for an unpublished APK candidate)
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -125,7 +130,17 @@ jobs:
           echo "APK SHA-256: $sha256" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer SHA-1: $WAL_SIGNER_SHA1" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload verified signed APK candidate (unpublished)
+        if: ${{ success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAL-Android-Official-1.1.3-Prepublication
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Publish Official GitHub Release
+        if: ${{ inputs.publish_release }}
         shell: bash
         run: |
           set -euo pipefail
