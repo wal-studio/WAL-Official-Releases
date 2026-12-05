@@ -1,4 +1,4 @@
-name: Verify WAL Android signing key
+name: Verify WAL Android signing key # rerun after recovery password update
 
 on:
   push:
