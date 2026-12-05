@@ -26,12 +26,33 @@ jobs:
           set -euo pipefail
           test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is missing or empty"; exit 1; }
           test -n "$KEYSTORE_PASSWORD" || { echo "::error::ANDROID_KEYSTORE_PASSWORD is missing or empty"; exit 1; }
+          echo "CHECK 1: both repository secrets are populated"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/wayward-release.p12"
           test -s "$RUNNER_TEMP/wayward-release.p12"
-          keytool -list -keystore "$RUNNER_TEMP/wayward-release.p12" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/keytool-list.txt"
-          grep -F "$EXPECTED_ALIAS" "$RUNNER_TEMP/keytool-list.txt" >/dev/null
-          openssl pkcs12 -in "$RUNNER_TEMP/wayward-release.p12" -passin env:KEYSTORE_PASSWORD -clcerts -nokeys 2>/dev/null | openssl x509 -noout -fingerprint -sha1 > "$RUNNER_TEMP/cert-fingerprint.txt"
+          echo "CHECK 2: keystore payload decoded ($(wc -c < "$RUNNER_TEMP/wayward-release.p12") bytes)"
+          if ! keytool -list -keystore "$RUNNER_TEMP/wayward-release.p12" -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/keytool-list.txt" 2> "$RUNNER_TEMP/keytool-error.txt"; then
+            echo "::error::PKCS#12 could not be opened with ANDROID_KEYSTORE_PASSWORD"
+            cat "$RUNNER_TEMP/keytool-error.txt"
+            exit 1
+          fi
+          echo "CHECK 3: PKCS#12 password accepted"
+          if ! grep -F "$EXPECTED_ALIAS" "$RUNNER_TEMP/keytool-list.txt" >/dev/null; then
+            echo "::error::Expected alias not found. Available aliases:"
+            cat "$RUNNER_TEMP/keytool-list.txt"
+            exit 1
+          fi
+          echo "CHECK 4: expected alias found"
+          if ! openssl pkcs12 -in "$RUNNER_TEMP/wayward-release.p12" -passin env:KEYSTORE_PASSWORD -clcerts -nokeys 2>/dev/null | openssl x509 -noout -fingerprint -sha1 > "$RUNNER_TEMP/cert-fingerprint.txt"; then
+            echo "::error::Unable to extract certificate from PKCS#12"
+            exit 1
+          fi
           ACTUAL_SHA1="$(tr -d ':' < "$RUNNER_TEMP/cert-fingerprint.txt" | sed 's/.*=//')"
+          echo "Certificate SHA-1: $ACTUAL_SHA1"
           test "$ACTUAL_SHA1" = "$EXPECTED_SHA1" || { echo "::error::Certificate SHA-1 does not match the established signing identity"; exit 1; }
-          openssl pkcs12 -in "$RUNNER_TEMP/wayward-release.p12" -passin env:KEYSTORE_PASSWORD -nocerts -nodes 2>/dev/null | openssl pkey -noout -check >/dev/null
-          echo "Signing secrets are present; PKCS#12 password is valid; alias and private key are readable; certificate SHA-1 matches the established signing identity."
+          echo "CHECK 5: certificate fingerprint matches"
+          if ! openssl pkcs12 -in "$RUNNER_TEMP/wayward-release.p12" -passin env:KEYSTORE_PASSWORD -nocerts -nodes 2>/dev/null | openssl pkey -noout -check >/dev/null; then
+            echo "::error::Private key is missing or unreadable"
+            exit 1
+          fi
+          echo "CHECK 6: private key is readable"
+          echo "PASS: signing secrets, PKCS#12 password, alias, private key and certificate identity verified."
