@@ -1,16 +1,16 @@
 name: Build and publish signed WAL Android Official APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/build-sign-publish-android.yml"
   workflow_dispatch:
     inputs:
       source_ref:
-        description: Source branch or commit in NO-EXTRA-BRANCHES-ANDROID-DEV
+        description: Exact source commit in NO-EXTRA-BRANCHES-ANDROID-DEV
         required: true
         default: work
+        type: string
+      source_archive_tag:
+        description: Draft source archive tag in this repository
+        required: true
         type: string
       version_name:
         description: Official versionName
@@ -46,7 +46,7 @@ jobs:
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name || '1.2.0' }}
       WAL_OFFICIAL_VERSION_CODE: ${{ inputs.version_code || '1100' }}
       SOURCE_REF: ${{ inputs.source_ref || 'b3f1cdeeca984f92bacc48af7e2011a20a19202f' }}
-      SOURCE_ARCHIVE_TAG: wal-source-1.2.0-b3f1cdeeca984f92bacc48af7e2011a20a19202f
+      SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download exact private work source archive
