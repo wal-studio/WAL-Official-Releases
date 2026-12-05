@@ -44,6 +44,7 @@ jobs:
           repository: wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV
           ref: ${{ inputs.source_ref }}
           path: source
+          token: ${{ secrets.WAL_RELEASE_PUBLISH_TOKEN || github.token }}
 
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
