@@ -22,6 +22,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           EXPECTED_ALIAS: wayward-release
           EXPECTED_SHA1: D9BE7443EB247D27C958CC4250D7F5D1E078F740
+          EXPECTED_P12_SHA256: 759c34415086f7329e082e3f4d81f6f0ca182adcbb947137b9591689d56da207
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64" || { echo "::error::ANDROID_KEYSTORE_BASE64 is missing or empty"; exit 1; }
@@ -29,7 +30,10 @@ jobs:
           echo "CHECK 1: both repository secrets are populated"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/wayward-release.p12"
           test -s "$RUNNER_TEMP/wayward-release.p12"
-          echo "CHECK 2: keystore payload decoded ($(wc -c < "$RUNNER_TEMP/wayward-release.p12") bytes)"
+          ACTUAL_P12_SHA256="$(sha256sum "$RUNNER_TEMP/wayward-release.p12" | cut -d " " -f1)"
+          echo "P12 SHA-256: $ACTUAL_P12_SHA256"
+          test "$ACTUAL_P12_SHA256" = "$EXPECTED_P12_SHA256" || { echo "::error::P12 bytes do not match the known verified recovery file"; exit 1; }
+          echo "CHECK 2: exact known P12 payload verified ($(wc -c < "$RUNNER_TEMP/wayward-release.p12") bytes)"
           if openssl pkcs12 -in "$RUNNER_TEMP/wayward-release.p12" -passin env:KEYSTORE_PASSWORD -noout 2>"$RUNNER_TEMP/openssl-secret-error.txt"; then
             echo "CHECK 3: supplied repository password opens the PKCS#12"
             STORE_PASS_MODE=secret
