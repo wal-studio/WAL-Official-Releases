@@ -11,11 +11,11 @@ permissions:
 
 concurrency:
   group: wal-official-release-termux-history
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   collect:
-    runs-on: [self-hosted, Windows, X64]
+    runs-on: [self-hosted, Windows, X64, wal-android]
     timeout-minutes: 15
     steps:
       - name: Copy Termux history from the already-paired phone to local PC only
