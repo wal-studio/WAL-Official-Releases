@@ -8,6 +8,10 @@ on:
         required: true
         default: work
         type: string
+      source_archive_tag:
+        description: Temporary draft-release tag carrying the private source archive
+        required: true
+        type: string
       version_name:
         description: Official versionName (MAJOR.MINOR.PATCH)
         required: true
@@ -28,7 +32,7 @@ concurrency:
 
 jobs:
   build-sign-publish:
-    runs-on: [self-hosted, Windows, X64, wal-android]
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -37,33 +41,19 @@ jobs:
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name }}
       SOURCE_REF: ${{ inputs.source_ref }}
     steps:
-      - name: Checkout Android source
-        shell: pwsh
+      - name: Download private source archive
+        shell: bash
         env:
+          SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag }}
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          Remove-Item Env:GH_TOKEN -ErrorAction SilentlyContinue
-          Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-          gh auth status --hostname github.com
-          $source = Join-Path $env:GITHUB_WORKSPACE 'source'
-          if (Test-Path -LiteralPath $source) { Remove-Item -LiteralPath $source -Recurse -Force }
-          gh repo clone wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV $source -- --filter=blob:none
-          if ($LASTEXITCODE -ne 0) { throw 'Could not clone the private Android source using the PC runner GitHub CLI session.' }
-          git -C $source fetch --depth=1 origin $env:SOURCE_REF
-          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the exact Android source commit.' }
-          git -C $source checkout --detach FETCH_HEAD
-          if ($LASTEXITCODE -ne 0) { throw 'Could not check out the exact Android source commit.' }
-          $actual = (git -C $source rev-parse HEAD).Trim()
-          if ($actual -ne $env:SOURCE_REF) { throw "Source SHA mismatch: expected $env:SOURCE_REF, got $actual" }
-          Write-Host "Checked out exact Android source commit $actual."
-
-      - name: Prefer Git Bash over WSL bash
-        shell: pwsh
-        run: |
-          $gitBash = 'C:\Program Files\Git\bin'
-          if (-not (Test-Path (Join-Path $gitBash 'bash.exe'))) { throw "Git Bash not found at $gitBash" }
-          Add-Content -Path $env:GITHUB_PATH -Value $gitBash
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/source-archive" source
+          gh release download "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --pattern source.zip --dir "$RUNNER_TEMP/source-archive"
+          unzip -q "$RUNNER_TEMP/source-archive/source.zip" -d source
+          printf '%s\n' "$SOURCE_REF" > source/SOURCE_COMMIT.txt
+          test -s source/app/build.gradle
+          test -s source/app/src/main/assets/imagegen-backend/wayward-imagegen/src/server.ts
 
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
