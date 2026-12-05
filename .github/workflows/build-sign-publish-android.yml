@@ -44,6 +44,7 @@ jobs:
       - name: Download private source archive
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag }}
           SOURCE_REF: ${{ inputs.source_ref }}
         run: |
