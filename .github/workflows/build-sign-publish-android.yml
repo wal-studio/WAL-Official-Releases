@@ -28,7 +28,7 @@ jobs:
     env:
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      KEY_ALIAS: wayward-release
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name }}
       SOURCE_REF: ${{ inputs.source_ref }}
       GH_TOKEN: ${{ github.token }}
