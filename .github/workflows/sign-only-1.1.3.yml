@@ -1,0 +1,123 @@
+name: Sign-only WAL Android APK 1.1.3
+
+on:
+  push:
+    branches:
+      - sign-only/1.1.3
+    paths:
+      - .github/workflows/sign-only-1.1.3.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wal-sign-only-1.1.3
+  cancel-in-progress: false
+
+jobs:
+  build-sign:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: wayward-release
+      WAL_OFFICIAL_VERSION_NAME: "1.1.3"
+      SOURCE_REF: work
+    steps:
+      - name: Checkout Android source
+        uses: actions/checkout@v4
+        with:
+          repository: wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV
+          ref: work
+          path: source
+
+      - name: Set up Java 17 and Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "8.9"
+          cache-provider: basic
+
+      - name: Validate official signing identity and prepare JKS
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" ]] || {
+            echo "Release repository signing secrets are incomplete." >&2; exit 1;
+          }
+          IFS=. read -r major minor patch extra <<< "$WAL_OFFICIAL_VERSION_NAME"
+          [[ -z "${extra:-}" && "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ && "$patch" =~ ^[0-9]+$ ]] || {
+            echo "Invalid version_name." >&2; exit 1;
+          }
+          version_code=$((1 + (major - 1) * 1000000 + minor * 1000 + patch))
+          work="$RUNNER_TEMP/wal-release-signing"
+          mkdir -m 700 -p "$work"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$work/official.p12"
+          [[ -s "$work/official.p12" && "$(wc -c < "$work/official.p12" | tr -d '[:space:]')" -le 10485760 ]] || {
+            echo "Official P12 is empty or exceeds the 10 MiB safety limit." >&2; exit 1;
+          }
+          openssl pkcs12 -in "$work/official.p12" -info -noout -passin env:KEYSTORE_PASSWORD >/dev/null 2>&1 || {
+            echo "Official P12 password validation failed." >&2; exit 1;
+          }
+          openssl pkcs12 -in "$work/official.p12" -nocerts -nodes -passin env:KEYSTORE_PASSWORD -out "$work/key.pem" 2>/dev/null
+          openssl pkcs12 -in "$work/official.p12" -clcerts -nokeys -passin env:KEYSTORE_PASSWORD -out "$work/cert.pem" 2>/dev/null
+          key_hash="$(openssl pkey -in "$work/key.pem" -pubout -outform DER | openssl dgst -sha256)"
+          cert_hash="$(openssl x509 -in "$work/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256)"
+          [[ "${key_hash##* }" == "${cert_hash##* }" ]] || { echo "Private key/certificate mismatch." >&2; exit 1; }
+          fingerprint="$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          [[ "$fingerprint" == "D9BE7443EB247D27C958CC4250D7F5D1E078F740" ]] || {
+            echo "Registered Official signer fingerprint mismatch." >&2; exit 1;
+          }
+          openssl pkcs12 -export -inkey "$work/key.pem" -in "$work/cert.pem" -name "$KEY_ALIAS" -passout env:KEYSTORE_PASSWORD -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -out "$work/java-compatible.p12"
+          keytool -importkeystore -noprompt -srckeystore "$work/java-compatible.p12" -srcstoretype PKCS12 -srcstorepass "$KEYSTORE_PASSWORD" -srcalias "$KEY_ALIAS" -destkeystore "$work/release.jks" -deststoretype JKS -deststorepass "$KEYSTORE_PASSWORD" -destkeypass "$KEYSTORE_PASSWORD" -destalias "$KEY_ALIAS"
+          chmod 600 "$work/release.jks"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$work/release.jks"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "WAL_SIGNER_SHA1=$fingerprint"
+            echo "WAL_VERSION_CODE=$version_code"
+          } >> "$GITHUB_ENV"
+          echo "Existing official signer verified: $fingerprint"
+
+      - name: Build Official APK 1.1.3
+        working-directory: source
+        run: gradle --no-daemon clean assembleOfficial
+
+      - name: Verify APK package, version and signer
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/official/app-official.apk"
+          test -s "$apk"
+          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")"
+          grep -F "package: name='com.wayward.launcher.official' versionCode='$WAL_VERSION_CODE' versionName='$WAL_OFFICIAL_VERSION_NAME'" <<< "$badging"
+          signing="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")"
+          fingerprint="$(awk 'tolower($0) ~ /signer #1 certificate sha-1 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(":", ""); print toupper($0) }' <<< "$signing")"
+          [[ "$fingerprint" == "$WAL_SIGNER_SHA1" ]] || { echo "APK signer mismatch." >&2; exit 1; }
+          mkdir -p ../signed-output
+          cp "$apk" ../signed-output/WAL-Android-Launcher-1.1.3.apk
+          cd ../signed-output
+          sha256sum WAL-Android-Launcher-1.1.3.apk > SHA256SUMS.txt
+          jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "$WAL_OFFICIAL_VERSION_NAME" --arg signerSha1 "$WAL_SIGNER_SHA1" --arg sha256 "$(awk '{print $1}' SHA256SUMS.txt)" --arg sourceRef "$SOURCE_REF" --arg sourceCommit "$(git -C ../source rev-parse HEAD)" --argjson versionCode "$WAL_VERSION_CODE" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,signerSha1:$signerSha1,sha256:$sha256,sourceRepository:"wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV",sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > WAL-Android-Launcher-1.1.3.release.json
+
+      - name: Upload signed APK as private workflow artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAL-Android-Launcher-1.1.3-SIGNED-NOT-PUBLISHED
+          path: signed-output/
+          if-no-files-found: error
+          retention-days: 14
