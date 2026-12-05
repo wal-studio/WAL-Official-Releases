@@ -128,11 +128,19 @@ jobs:
           $apk = Join-Path $env:GITHUB_WORKSPACE 'source/app/build/outputs/apk/official/app-official.apk'
           if (-not (Test-Path -LiteralPath $apk -PathType Leaf)) { throw "Official APK not found: $apk" }
           $buildTools = Join-Path $env:ANDROID_HOME 'build-tools/35.0.0'
-          $aapt = Join-Path $buildTools 'aapt.exe'
-          $apksigner = Join-Path $buildTools 'apksigner.bat'
+          $aapt = Join-Path $buildTools 'aapt'
+          $apksigner = Join-Path $buildTools 'apksigner'
+          if (-not (Test-Path -LiteralPath $aapt -PathType Leaf)) { throw "aapt not found: $aapt" }
+          if (-not (Test-Path -LiteralPath $apksigner -PathType Leaf)) { throw "apksigner not found: $apksigner" }
           $badging = (& $aapt dump badging $apk 2>&1) -join "`n"
-          $expectedBadging = "package: name='com.wayward.launcher.official' versionCode='$env:WAL_VERSION_CODE' versionName='$env:WAL_OFFICIAL_VERSION_NAME'"
-          if (-not $badging.Contains($expectedBadging)) { throw "Package/version mismatch. Expected: $expectedBadging" }
+          if ($LASTEXITCODE -ne 0) { throw "aapt failed: $badging" }
+          $packageMatch = [regex]::Match($badging, "package: name='([^']+)' versionCode='(\d+)' versionName='([^']*)'")
+          if (-not $packageMatch.Success) { throw "Could not parse package/version from aapt output: $badging" }
+          if ($packageMatch.Groups[1].Value -ne 'com.wayward.launcher.official' -or
+              $packageMatch.Groups[2].Value -ne $env:WAL_VERSION_CODE -or
+              $packageMatch.Groups[3].Value -ne $env:WAL_OFFICIAL_VERSION_NAME) {
+            throw "Package/version mismatch: $($packageMatch.Value)"
+          }
           $signing = (& $apksigner verify --verbose --print-certs $apk 2>&1) -join "`n"
           if ($LASTEXITCODE -ne 0) { throw "apksigner verification failed: $signing" }
           $match = [regex]::Match($signing, 'Signer #1 certificate SHA-1 digest:\s*([0-9a-fA-F:]+)')
