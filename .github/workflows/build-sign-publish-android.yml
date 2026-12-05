@@ -162,7 +162,7 @@ jobs:
             sha256 = $sha256
             sourceRepository = 'wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV'
             sourceRef = $env:SOURCE_REF
-            sourceCommit = (git -C (Join-Path $env:GITHUB_WORKSPACE 'source') rev-parse HEAD).Trim()
+            sourceCommit = (Get-Content -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'source/SOURCE_COMMIT.txt') -Raw).Trim()
           }
           $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $outputDir "WAL-Android-Launcher-$env:WAL_OFFICIAL_VERSION_NAME.release.json") -Encoding utf8
           $runnerRoot = Split-Path -Parent (Split-Path -Parent $env:RUNNER_TEMP)
