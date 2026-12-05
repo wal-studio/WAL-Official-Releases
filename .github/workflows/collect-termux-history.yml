@@ -73,6 +73,8 @@ jobs:
           }
 
           $phoneDir = '/sdcard/Download/WaywardSigningRecovery'
+          & $adbPath -s $serial shell mkdir -p $phoneDir | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create Termux evidence staging directory.' }
           $script = @'
           #!/data/data/com.termux/files/usr/bin/bash
           set -euo pipefail
