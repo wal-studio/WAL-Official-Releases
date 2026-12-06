@@ -1,0 +1,109 @@
+name: Export encrypted one-time Android signing identity
+run-name: Export signing identity ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      recipient_public_key:
+        description: Base64-encoded PEM RSA public key for this one-time transfer
+        required: true
+        type: string
+      request_id:
+        description: Unique 32-character lowercase hexadecimal request ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: wayward-release
+      EXPECTED_P12_SHA256: 759c34415086f7329e082e3f4d81f6f0ca182adcbb947137b9591689d56da207
+      EXPECTED_SHA1: D9BE7443EB247D27C958CC4250D7F5D1E078F740
+      RECIPIENT_PUBLIC_KEY: ${{ inputs.recipient_public_key }}
+      REQUEST_ID: ${{ inputs.request_id }}
+    steps:
+      - name: Validate and encrypt the existing signing identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" ]] || {
+            echo "::error::Official repository signing secrets are incomplete."
+            exit 1
+          }
+          [[ "$REQUEST_ID" =~ ^[a-f0-9]{32}$ ]] || {
+            echo "::error::Invalid one-time request ID."
+            exit 1
+          }
+          umask 077
+          work="$RUNNER_TEMP/wal-signing-export-$REQUEST_ID"
+          mkdir -m 700 -p "$work" "$GITHUB_WORKSPACE/signing-envelope"
+          trap 'rm -rf "$work"' EXIT
+          printf '%s' "$RECIPIENT_PUBLIC_KEY" | base64 --decode > "$work/recipient-public.pem"
+          openssl pkey -pubin -in "$work/recipient-public.pem" -text -noout > "$work/public-key-info.txt"
+          grep -Fq 'Public-Key: (3072 bit)' "$work/public-key-info.txt" || {
+            echo "::error::Recipient key must be RSA-3072."
+            exit 1
+          }
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$work/official.p12"
+          actual_p12_sha256="$(sha256sum "$work/official.p12" | awk '{print $1}')"
+          [[ "$actual_p12_sha256" == "$EXPECTED_P12_SHA256" ]] || {
+            echo "::error::Official P12 payload does not match the registered existing keystore."
+            exit 1
+          }
+          openssl pkcs12 -in "$work/official.p12" -passin env:KEYSTORE_PASSWORD -info -noout >/dev/null 2>&1 || {
+            echo "::error::Official P12 password validation failed."
+            exit 1
+          }
+          openssl pkcs12 -in "$work/official.p12" -passin env:KEYSTORE_PASSWORD -clcerts -nokeys -out "$work/cert.pem" 2>/dev/null
+          openssl pkcs12 -in "$work/official.p12" -passin env:KEYSTORE_PASSWORD -nocerts -nodes -out "$work/key.pem" 2>/dev/null
+          actual_sha1="$(openssl x509 -in "$work/cert.pem" -noout -fingerprint -sha1 | sed 's/.*=//' | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          [[ "$actual_sha1" == "$EXPECTED_SHA1" ]] || {
+            echo "::error::Official certificate fingerprint mismatch."
+            exit 1
+          }
+          key_hash="$(openssl pkey -in "$work/key.pem" -pubout -outform DER | openssl dgst -sha256 | awk '{print $NF}')"
+          cert_hash="$(openssl x509 -in "$work/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 | awk '{print $NF}')"
+          [[ "$key_hash" == "$cert_hash" ]] || {
+            echo "::error::Official private key and certificate do not match."
+            exit 1
+          }
+          export WAL_AES_KEY="$(openssl rand -hex 32)"
+          export WAL_HMAC_KEY="$(openssl rand -hex 32)"
+          export EXPECTED_SHA1 KEY_ALIAS KEYSTORE_PASSWORD
+          python - "$work/material.json" <<'PY'
+          import json, os, sys
+          material = {
+              "expected_sha1": os.environ["EXPECTED_SHA1"],
+              "hmac_key_hex": os.environ["WAL_HMAC_KEY"],
+              "aes_key_hex": os.environ["WAL_AES_KEY"],
+              "keystore_password": os.environ["KEYSTORE_PASSWORD"],
+              "key_alias": os.environ["KEY_ALIAS"],
+          }
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(material, f, separators=(",", ":"))
+          PY
+          openssl pkeyutl -encrypt -pubin -inkey "$work/recipient-public.pem" -in "$work/material.json" -out "$GITHUB_WORKSPACE/signing-envelope/wrapped-key.bin" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in "$work/official.p12" -out "$GITHUB_WORKSPACE/signing-envelope/encrypted-keystore.bin" -pass env:WAL_AES_KEY
+          openssl dgst -sha256 -mac HMAC -macopt "hexkey:$WAL_HMAC_KEY" "$GITHUB_WORKSPACE/signing-envelope/encrypted-keystore.bin" | awk '{print $NF}' > "$GITHUB_WORKSPACE/signing-envelope/hmac.sha256"
+          test -s "$GITHUB_WORKSPACE/signing-envelope/wrapped-key.bin"
+          test -s "$GITHUB_WORKSPACE/signing-envelope/encrypted-keystore.bin"
+          test -s "$GITHUB_WORKSPACE/signing-envelope/hmac.sha256"
+          echo "PASS: existing Official signer validated and one-time envelope encrypted for request $REQUEST_ID."
+      - name: Upload one-time encrypted envelope
+        uses: actions/upload-artifact@v4
+        with:
+          name: wal-signing-envelope-${{ inputs.request_id }}
+          path: signing-envelope/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove temporary signing material
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/wal-signing-export-${{ inputs.request_id }}" "$GITHUB_WORKSPACE/signing-envelope"
