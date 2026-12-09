@@ -152,6 +152,53 @@ jobs:
           echo "APK SHA-256: $sha256" >> "$GITHUB_STEP_SUMMARY"
           echo "Signer SHA-1: $WAL_SIGNER_SHA1" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload versioned APK to Worker and verify direct download
+        shell: bash
+        env:
+          WAL_APK_DROP_BASE: https://wayward-apk-drop-20261202.trpgengine1.workers.dev
+          WAL_APK_DROP_TOKEN: w7d3f0b9e6c24a81f5d2c7b0a94e6138
+        run: |
+          set -euo pipefail
+          source_apk="release-assets/WAL-Android-Launcher-1.2.0.apk"
+          apk_name="WAL-Android-Launcher-1.2.0-1100.apk"
+          expected_size="$(stat -c '%s' "$source_apk")"
+          source_sha="$(sha256sum "$source_apk" | awk '{print $1}')"
+          response="$(curl --fail-with-body --silent --show-error --request PUT \
+            --header "Content-Type: application/octet-stream" \
+            --data-binary @"$source_apk" \
+            "$WAL_APK_DROP_BASE/upload/$WAL_APK_DROP_TOKEN/$apk_name")"
+          upload_ok="$(jq -r '.ok // false' <<< "$response")"
+          upload_bytes="$(jq -r '.bytes // -1' <<< "$response")"
+          version="$(jq -r '.version // empty' <<< "$response")"
+          [[ "$upload_ok" == "true" && "$upload_bytes" == "$expected_size" && -n "$version" ]] || {
+            echo "Worker upload acknowledgement mismatch: $response" >&2; exit 1;
+          }
+          encoded_version="$(jq -rn --arg value "$version" '$value | @uri')"
+          download_url="$WAL_APK_DROP_BASE/$apk_name?v=$encoded_version"
+          headers="$RUNNER_TEMP/wal-apk-head.headers"
+          head_status="$(curl --silent --show-error --head --dump-header "$headers" --output /dev/null --write-out '%{http_code}' "$download_url")"
+          head_length="$(awk 'BEGIN{IGNORECASE=1} /^Content-Length:/ {gsub("\r",""); print $2}' "$headers" | tail -n 1)"
+          head_type="$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/ {sub(/^[^:]*:[[:space:]]*/, ""); gsub("\r",""); print tolower($0)}' "$headers" | tail -n 1)"
+          [[ "$head_status" == "200" && "$head_length" == "$expected_size" && "$head_type" == *"application/vnd.android.package-archive"* ]] || {
+            echo "Worker HEAD verification failed: status=$head_status length=$head_length type=$head_type" >&2; exit 1;
+          }
+          downloaded="$RUNNER_TEMP/$apk_name"
+          curl --fail-with-body --silent --show-error "$download_url" --output "$downloaded"
+          downloaded_size="$(stat -c '%s' "$downloaded")"
+          downloaded_sha="$(sha256sum "$downloaded" | awk '{print $1}')"
+          [[ "$downloaded_size" == "$expected_size" && "$downloaded_sha" == "$source_sha" ]] || {
+            echo "Worker GET size/SHA-256 mismatch." >&2; exit 1;
+          }
+          printf '%s=%s\n' "$apk_name" "$download_url" > release-assets/APK_DOWNLOAD_URLS.txt
+          {
+            echo "- Direct APK download: $download_url"
+            echo "- APK filename: $apk_name"
+            echo "- APK size: $expected_size bytes"
+            echo "- APK SHA-256: $source_sha"
+            echo "- Source commit: $SOURCE_REF"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$downloaded" "$headers"
+          echo "PASS: Worker PUT acknowledgement, HEAD metadata and GET byte/SHA-256 match verified."
       - name: Upload verified 1.2.0 APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -160,6 +207,7 @@ jobs:
             release-assets/WAL-Android-Launcher-1.2.0.apk
             release-assets/SHA256SUMS.txt
             release-assets/WAL-Android-Launcher-1.2.0.release.json
+            release-assets/APK_DOWNLOAD_URLS.txt
           if-no-files-found: error
           retention-days: 90
 
