@@ -1,10 +1,6 @@
 name: Build and publish signed WAL Android Official APK
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/build-sign-publish-android.yml"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -49,8 +45,8 @@ jobs:
       KEY_ALIAS: wayward-release
       WAL_OFFICIAL_VERSION_NAME: ${{ inputs.version_name || '1.2.0' }}
       WAL_OFFICIAL_VERSION_CODE: ${{ inputs.version_code || '1100' }}
-      SOURCE_REF: ${{ inputs.source_ref || 'b3f1cdeeca984f92bacc48af7e2011a20a19202f' }}
-      SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag || 'wal-source-1.2.0-b3f1cdeeca984f92bacc48af7e2011a20a19202f' }}
+      SOURCE_REF: ${{ inputs.source_ref }}
+      SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Download exact private work source archive
@@ -225,3 +221,15 @@ jobs:
             gh release create "$tag" "$apk" "$manifest" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "WAL Android Launcher $WAL_OFFICIAL_VERSION_NAME" --notes "Official Android launcher release. Signed with the registered existing release certificate."
           fi
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size}]}'
+
+      - name: Delete temporary source archive after successful build
+        if: ${{ success() && inputs.source_archive_tag != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            echo "Temporary source archive draft and tag removed."
+          else
+            echo "No temporary source archive remains."
+          fi
