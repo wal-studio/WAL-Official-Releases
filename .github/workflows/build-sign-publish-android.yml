@@ -228,8 +228,19 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
-            echo "Temporary source archive draft and tag removed."
+            if ! gh release delete "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" --yes; then
+              if gh release view "$SOURCE_ARCHIVE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+                echo "Temporary source archive release could not be deleted." >&2
+                exit 1
+              fi
+            fi
+          fi
+
+          if gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$SOURCE_ARCHIVE_TAG" >/dev/null 2>&1; then
+            echo "Temporary source archive release and tag removed."
+          elif gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$SOURCE_ARCHIVE_TAG" >/dev/null 2>&1; then
+            echo "Temporary source archive tag still exists after cleanup." >&2
+            exit 1
           else
-            echo "No temporary source archive remains."
+            echo "Temporary source archive tag was already absent."
           fi
