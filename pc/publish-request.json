@@ -1,7 +1,7 @@
 {
-  "version": "1.0.0",
-  "sourceCommit": "72e022efa750fbdf876be6e5dac0e146a068edb4",
-  "packageSha256": "ed4fa4bb18a7565b3828058a0ec82708864893b7b60a9008fcd05b59b642e8f1",
+  "version": "1.0.1",
+  "sourceCommit": "5ba68ff11731fc3978d34cc939b5f8b042b5f960",
+  "packageSha256": "2411901bd831d5f0d871d8dd70ffd9873fbd575983affb695af8a9ffe132a521",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.0: repairs Remote Host game-file stream error classification and completion diagnostics, adds PC/Android request correlation, introduces signed Stable updates with rollback-safe installation, and clarifies close-to-tray behavior."
+  "changelog": "WAL PC Launcher 1.0.1: publishes the final 1.0.0 code line including the EOF completion/cancellation classification correction; retains signed Stable updates, rollback-safe installation, request correlation and close-to-tray behavior."
 }
