@@ -1,0 +1,265 @@
+name: Publish WAL PC Stable Windows x64
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pc/publish-request.json'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+concurrency:
+  group: wal-pc-stable-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ED25519_SIGNING_PASSWORD: ${{ secrets.ED25519_SIGNING_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout official release policy and signing key
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Validate request and recover the encrypted Ed25519 key
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ED25519_SIGNING_PASSWORD" || {
+            echo "::error::ED25519_SIGNING_PASSWORD is missing or empty in WAL-Official-Releases."
+            exit 1
+          }
+          mkdir -m 700 -p "$RUNNER_TEMP/wal-pc-signing"
+          openssl pkey -in pc/keys/ed25519-private.pem.enc \
+            -passin env:ED25519_SIGNING_PASSWORD -pubout \
+            -out "$RUNNER_TEMP/wal-pc-signing/recovered-public.pem"
+          openssl pkey -pubin -in pc/keys/ed25519-public.pem -outform DER \
+            -out "$RUNNER_TEMP/wal-pc-signing/expected-public.der"
+          openssl pkey -pubin -in "$RUNNER_TEMP/wal-pc-signing/recovered-public.pem" -outform DER \
+            -out "$RUNNER_TEMP/wal-pc-signing/recovered-public.der"
+          cmp "$RUNNER_TEMP/wal-pc-signing/expected-public.der" "$RUNNER_TEMP/wal-pc-signing/recovered-public.der"
+          printf 'WAL-PC-ED25519-RECOVERY-CHECK\n' > "$RUNNER_TEMP/wal-pc-signing/recovery-test.txt"
+          openssl pkeyutl -sign -rawin -inkey pc/keys/ed25519-private.pem.enc \
+            -passin env:ED25519_SIGNING_PASSWORD \
+            -in "$RUNNER_TEMP/wal-pc-signing/recovery-test.txt" \
+            -out "$RUNNER_TEMP/wal-pc-signing/recovery-test.sig"
+          openssl pkeyutl -verify -rawin -pubin -inkey pc/keys/ed25519-public.pem \
+            -in "$RUNNER_TEMP/wal-pc-signing/recovery-test.txt" \
+            -sigfile "$RUNNER_TEMP/wal-pc-signing/recovery-test.sig"
+          echo "PASS: encrypted Ed25519 key recovery, public-key correspondence and sign/verify test succeeded."
+
+      - name: Read release request and validate source identity
+        id: request
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          request = json.loads(Path("pc/publish-request.json").read_text(encoding="utf-8"))
+          required = ("version", "sourceCommit", "packageSha256", "changelog")
+          if any(not isinstance(request.get(k), str) or not request[k].strip() for k in required):
+              raise SystemExit("PC release request is missing a required string field.")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", request["version"]):
+              raise SystemExit("PC release version must be semantic major.minor.patch.")
+          if not re.fullmatch(r"[a-f0-9]{40}", request["sourceCommit"]):
+              raise SystemExit("PC sourceCommit must be a full lowercase SHA.")
+          if not re.fullmatch(r"[a-f0-9]{64}", request["packageSha256"]):
+              raise SystemExit("PC packageSha256 must be a lowercase SHA-256.")
+          if request.get("channel", "stable") != "stable":
+              raise SystemExit("Only Stable packages may be published by this workflow.")
+          if len(request["changelog"]) > 4000:
+              raise SystemExit("PC changelog exceeds the 4000-character limit.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"version={request['version']}\n")
+              output.write(f"source_commit={request['sourceCommit']}\n")
+              output.write(f"package_sha={request['packageSha256']}\n")
+          PY
+
+      - name: Download exact PC package from the OIDC-protected artifact store
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ steps.request.outputs.source_commit }}
+          PACKAGE_SHA: ${{ steps.request.outputs.package_sha }}
+        run: |
+          set -euo pipefail
+          base="https://wal-pc-package-oidc-20261209.trpgengine.workers.dev"
+          separator='?'
+          [[ "$ACTIONS_ID_TOKEN_REQUEST_URL" == *\?* ]] && separator='&'
+          oidc_json="$(curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL${separator}audience=wal-pc-package-upload")"
+          jwt="$(jq -r '.value // empty' <<< "$oidc_json")"
+          test -n "$jwt" || { echo "::error::GitHub OIDC did not return a package-store token."; exit 1; }
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $jwt" \
+            "$base/download?sha256=$PACKAGE_SHA" \
+            --output "$RUNNER_TEMP/WAL-PC-package.zip"
+          actual_sha="$(sha256sum "$RUNNER_TEMP/WAL-PC-package.zip" | awk '{print $1}')"
+          test "$actual_sha" = "$PACKAGE_SHA" || {
+            echo "::error::Downloaded PC package SHA-256 mismatch."; exit 1;
+          }
+          echo "PC_PACKAGE_SHA256_VERIFIED=$actual_sha"
+          echo "PC_PACKAGE_BYTES=$(stat -c '%s' "$RUNNER_TEMP/WAL-PC-package.zip")"
+
+      - name: Verify every ZIP entry against its build manifest
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.request.outputs.source_commit }}
+          EXPECTED_VERSION: ${{ steps.request.outputs.version }}
+          EXPECTED_SHA: ${{ steps.request.outputs.package_sha }}
+        run: |
+          set -euo pipefail
+          python - "$RUNNER_TEMP/WAL-PC-package.zip" "$EXPECTED_COMMIT" "$EXPECTED_VERSION" <<'PY'
+          import hashlib, json, re, sys, zipfile
+          from pathlib import PurePosixPath
+          package, expected_commit, expected_version = sys.argv[1:]
+          with zipfile.ZipFile(package) as archive:
+              entries = {}
+              for entry in archive.infolist():
+                  name = entry.filename
+                  path = PurePosixPath(name)
+                  if path.is_absolute() or not name or "\\" in name or any(p in ("", ".", "..") for p in path.parts):
+                      raise SystemExit(f"Unsafe ZIP entry path: {name!r}")
+                  if name in entries:
+                      raise SystemExit(f"Duplicate ZIP entry: {name}")
+                  entries[name] = entry
+              if "BUILD-MANIFEST.json" not in entries:
+                  raise SystemExit("BUILD-MANIFEST.json is missing.")
+              manifest = json.loads(archive.read("BUILD-MANIFEST.json"))
+              if manifest.get("schemaVersion") != 1:
+                  raise SystemExit("Unsupported package manifest schema.")
+              if manifest.get("sourceBranch") != "work" or manifest.get("sourceCommit") != expected_commit:
+                  raise SystemExit("Package source branch/commit does not match the publish request.")
+              if manifest.get("productVersion") != expected_version or not manifest.get("buildId"):
+                  raise SystemExit("Package product version/build ID does not match the publish request.")
+              files = manifest.get("files")
+              if not isinstance(files, list) or len(entries) != len(files) + 1:
+                  raise SystemExit("ZIP entry count does not match its build manifest.")
+              for item in files:
+                  name = item.get("path")
+                  entry = entries.get(name)
+                  if entry is None or entry.file_size != item.get("sizeBytes"):
+                      raise SystemExit(f"Missing or size-mismatched package file: {name}")
+                  actual = hashlib.sha256(archive.read(name)).hexdigest()
+                  if actual != item.get("sha256"):
+                      raise SystemExit(f"Package file SHA-256 mismatch: {name}")
+              required = ("Wayward.RemoteHost.Manager.exe", "Updater/Wayward.PcUpdater.exe",
+                          "Host/Wayward.RemoteHost.Server.exe", "BUILD-MANIFEST.json")
+              if any(name not in entries for name in required):
+                  raise SystemExit("Required PC Manager/Updater/Host payload is incomplete.")
+              if not re.fullmatch(r"[a-f0-9]{40}", manifest["sourceCommit"]):
+                  raise SystemExit("Invalid source commit in package manifest.")
+              print("PC_PACKAGE_CONTENTS_VERIFIED")
+              print("PC_PACKAGE_SOURCE_COMMIT=" + manifest["sourceCommit"])
+              print("PC_PACKAGE_BUILD_ID=" + manifest["buildId"])
+              print("PC_PACKAGE_VERSION=" + manifest["productVersion"])
+          PY
+
+      - name: Create, sign and verify the detached Stable manifest
+        id: manifest
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ steps.request.outputs.source_commit }}
+          PACKAGE_SHA: ${{ steps.request.outputs.package_sha }}
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/WAL-PC-package.zip"
+          size="$(stat -c '%s' "$package")"
+          tag="pc-v$VERSION"
+          filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
+          download_url="https://github.com/wal-studio/WAL-Official-Releases/releases/download/$tag/$filename"
+          python - "$RUNNER_TEMP/manifest.json" "$VERSION" "$download_url" "$size" "$PACKAGE_SHA" "$SOURCE_COMMIT" <<'PY'
+          import json, sys
+          from pathlib import Path
+          output, version, url, size, sha, commit = sys.argv[1:]
+          request = json.loads(Path("pc/publish-request.json").read_text(encoding="utf-8"))
+          manifest = {
+              "productId": "wal.pc.launcher",
+              "platform": "windows",
+              "rid": "win-x64",
+              "version": version,
+              "channel": "stable",
+              "downloadUrl": url,
+              "fileSize": int(size),
+              "sha256": sha,
+              "sourceCommit": commit,
+              "changelog": request["changelog"],
+              "signingKeyId": "wal-pc-ed25519-20261214-b53a4a0a5f67"
+          }
+          Path(output).write_bytes((json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+          PY
+          openssl pkeyutl -sign -rawin -inkey pc/keys/ed25519-private.pem.enc \
+            -passin env:ED25519_SIGNING_PASSWORD \
+            -in "$RUNNER_TEMP/manifest.json" -out "$RUNNER_TEMP/manifest.sig"
+          openssl pkeyutl -verify -rawin -pubin -inkey pc/keys/ed25519-public.pem \
+            -in "$RUNNER_TEMP/manifest.json" -sigfile "$RUNNER_TEMP/manifest.sig"
+          base64 -w0 "$RUNNER_TEMP/manifest.sig" > "$RUNNER_TEMP/manifest.sig.b64"
+          echo "manifest_path=$RUNNER_TEMP/manifest.json" >> "$GITHUB_OUTPUT"
+          echo "signature_path=$RUNNER_TEMP/manifest.sig.b64" >> "$GITHUB_OUTPUT"
+          echo "manifest signing and detached signature verification succeeded."
+
+      - name: Publish immutable versioned PC Stable release
+        shell: bash
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="pc-v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::PC Stable release tag already exists; refusing to replace an immutable release."
+            exit 1
+          fi
+          filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
+          cp "$RUNNER_TEMP/WAL-PC-package.zip" "$RUNNER_TEMP/$filename"
+          gh release create "$tag" \
+            "$RUNNER_TEMP/$filename" \
+            "$RUNNER_TEMP/manifest.json" \
+            "$RUNNER_TEMP/manifest.sig.b64" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "WAL PC Launcher $VERSION (Stable)" \
+            --notes-file <(python -c 'import json; from pathlib import Path; print(json.loads(Path("pc/publish-request.json").read_text())["changelog"])') \
+            --target main
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets \
+            --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size}]}'
+
+      - name: Publish the signed Stable manifest at its immutable client URL
+        shell: bash
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p pc/stable/win-x64
+          cp "$RUNNER_TEMP/manifest.json" pc/stable/win-x64/manifest.json
+          cp "$RUNNER_TEMP/manifest.sig.b64" pc/stable/win-x64/manifest.sig.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pc/stable/win-x64/manifest.json pc/stable/win-x64/manifest.sig.b64
+          git commit -m "release(pc): publish Stable win-x64 manifest $VERSION"
+          git push origin main
+
+      - name: Download and verify the published PC release
+        shell: bash
+        env:
+          VERSION: ${{ steps.request.outputs.version }}
+          EXPECTED_SHA: ${{ steps.request.outputs.package_sha }}
+        run: |
+          set -euo pipefail
+          tag="pc-v$VERSION"
+          filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$filename" --dir "$RUNNER_TEMP/published"
+          downloaded="$RUNNER_TEMP/published/$filename"
+          actual="$(sha256sum "$downloaded" | awk '{print $1}')"
+          test "$actual" = "$EXPECTED_SHA" || { echo "::error::Published ZIP SHA-256 mismatch."; exit 1; }
+          openssl pkeyutl -verify -rawin -pubin -inkey pc/keys/ed25519-public.pem \
+            -in "$RUNNER_TEMP/manifest.json" -sigfile "$RUNNER_TEMP/manifest.sig"
+          echo "PC_OFFICIAL_RELEASE_DOWNLOAD_VERIFY=SUCCESS"
+          echo "PC_OFFICIAL_RELEASE_ZIP_SHA256=$actual"
