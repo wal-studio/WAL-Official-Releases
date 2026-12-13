@@ -1,7 +1,7 @@
 {
-  "version": "1.0.1",
-  "sourceCommit": "5ba68ff11731fc3978d34cc939b5f8b042b5f960",
-  "packageSha256": "2411901bd831d5f0d871d8dd70ffd9873fbd575983affb695af8a9ffe132a521",
+  "version": "1.0.2",
+  "sourceCommit": "69bb4d2babdd462b015be53184f484f7d01ac628",
+  "packageSha256": "df095888ecc97d0d34cedec226f49c2b0e870789e1c2d8828eee5bb380fde3f0",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.1: publishes the final 1.0.0 code line including the EOF completion/cancellation classification correction; retains signed Stable updates, rollback-safe installation, request correlation and close-to-tray behavior."
+  "changelog": "WAL PC Launcher 1.0.2: fixes persistent ImageGen result retrieval, adds conflict-safe bidirectional ComfyUI model synchronization and metadata-based compatibility, repairs LoRA selection controls, and displays the executable version."
 }
