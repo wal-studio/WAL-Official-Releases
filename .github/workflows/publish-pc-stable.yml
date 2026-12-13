@@ -100,7 +100,7 @@ jobs:
           test -n "$jwt" || { echo "::error::GitHub OIDC did not return a package-store token."; exit 1; }
           curl --fail-with-body --silent --show-error \
             -H "Authorization: Bearer $jwt" \
-            "$base/download?sha256=$PACKAGE_SHA" \
+            "$base/download?sha256=$PACKAGE_SHA&sourceCommit=$SOURCE_COMMIT" \
             --output "$RUNNER_TEMP/WAL-PC-package.zip"
           actual_sha="$(sha256sum "$RUNNER_TEMP/WAL-PC-package.zip" | awk '{print $1}')"
           test "$actual_sha" = "$PACKAGE_SHA" || {
