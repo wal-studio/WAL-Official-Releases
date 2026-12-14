@@ -77,6 +77,11 @@ jobs:
           source_commit="$(jq -r '.sourceCommit // .sourceRef // "v1.2.0-existing-apk"' "$old_manifest")"
           jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "1.2.0" --arg apkFile "$apk_name" --arg signerSha1 "$signer_sha1" --arg signerSha256 "$signer_sha256" --arg sha256 "$apk_sha256" --arg sourceRepository "$source_repository" --arg sourceRef "$source_ref" --arg sourceCommit "$source_commit" --argjson versionCode 1100 --argjson sizeBytes "$apk_size" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,apkFile:$apkFile,sizeBytes:$sizeBytes,signerSha1:$signerSha1,signerSha256:$signerSha256,sha256:$sha256,sourceRepository:$sourceRepository,sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > "$work/$manifest_name"
           jq -e --arg sha "$apk_sha256" --argjson size "$apk_size" '.sha256 == $sha and .sizeBytes == $size and .apkFile == "WAL-Android-Launcher-1.2.0.apk" and .versionCode == 1100' "$work/$manifest_name" >/dev/null
+          echo "APK_SIZE_BYTES=$apk_size"
+          echo "APK_SHA256=$apk_sha256"
+          echo "APK_SIGNER_SHA1=$signer_sha1"
+          echo "APK_SIGNER_SHA256=$signer_sha256"
+          cat "$work/$manifest_name"
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$manifest_id" >/dev/null
           gh release upload "$tag" "$work/$manifest_name" --repo "$GITHUB_REPOSITORY"
           repaired="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
