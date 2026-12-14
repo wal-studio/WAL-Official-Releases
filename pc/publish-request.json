@@ -1,7 +1,7 @@
 {
-  "version": "1.0.3",
-  "sourceCommit": "d735020a2edfb7d634e4cf07ea2f13fc8472e134",
-  "packageSha256": "5f018935d7ab339d46bd70e85463ce7153659c7047cffb39f44baad72fa34dd9",
+  "version": "1.0.4",
+  "sourceCommit": "51e3880f7621db3c9c4abb6f00af0377817cae5e",
+  "packageSha256": "aea85c0e87230f75b3d67f3f049f7d65eb73c4bd48506986b67a8e2b8d9071d9",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.3: completes update-process recovery, preserves WAL-owned service lifecycle and external ComfyUI, improves HTTP stream diagnostics, synchronizes DualCLIPLoader state, and makes ImageGen requests idempotent across retries and restarts."
+  "changelog": "WAL PC Launcher 1.0.4: records unexpected game-file route failures with request correlation IDs and returns a consistent HTTP 500 response; preserves cancellation, sharing-conflict classification, and existing stream diagnostics."
 }
