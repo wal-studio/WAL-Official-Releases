@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 15
     env:
       GH_TOKEN: ${{ github.token }}
+      SOURCE_ARCHIVE_TAG: ${{ inputs.source_archive_tag }}
     steps:
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
