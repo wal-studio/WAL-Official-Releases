@@ -1,7 +1,7 @@
 {
-  "version": "1.0.4",
-  "sourceCommit": "51e3880f7621db3c9c4abb6f00af0377817cae5e",
-  "packageSha256": "aea85c0e87230f75b3d67f3f049f7d65eb73c4bd48506986b67a8e2b8d9071d9",
+  "version": "1.0.5",
+  "sourceCommit": "5f7c61bf16bf726e1960e37410cc634b6d751bd5",
+  "packageSha256": "4524cb9113734f9668ababb865f5277aa5ec6bd7e6917e87ff16f7051f51eeee",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.4: records unexpected game-file route failures with request correlation IDs and returns a consistent HTTP 500 response; preserves cancellation, sharing-conflict classification, and existing stream diagnostics."
+  "changelog": "WAL PC Launcher 1.0.5: hardens ImageGen request fingerprinting, durable Batch idempotency and recovery, submission ambiguity handling, and result SHA-256 consistency."
 }
