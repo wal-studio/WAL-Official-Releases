@@ -160,8 +160,8 @@ jobs:
           set -euo pipefail
           WAL_APK_DROP_TOKEN="$(sed -n 's/^[[:space:]]*\$token = "\([^"]*\)".*/\1/p' source/scripts/upload-verified-apks.ps1 | head -n 1)"
           [[ -n "$WAL_APK_DROP_TOKEN" ]] || { echo "Existing private Worker upload credential is unavailable." >&2; exit 1; }
-          source_apk="release-assets/WAL-Android-Launcher-1.2.0.apk"
-          apk_name="WAL-Android-Launcher-1.2.0-1100.apk"
+          source_apk="release-assets/WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.apk"
+          apk_name="WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME-$WAL_OFFICIAL_VERSION_CODE.apk"
           expected_size="$(stat -c '%s' "$source_apk")"
           source_sha="$(sha256sum "$source_apk" | awk '{print $1}')"
           response="$(curl --fail-with-body --silent --show-error --request PUT \
