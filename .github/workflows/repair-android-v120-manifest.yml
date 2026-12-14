@@ -63,6 +63,15 @@ jobs:
           asset_digest="$(jq -r --arg name "$apk_name" '.assets[] | select(.name == $name) | .digest // empty' <<< "$release_json")"
           [[ "$asset_size" == "$apk_size" ]]
           [[ -z "$asset_digest" || "$asset_digest" == "sha256:$apk_sha256" ]]
+          restore_manifest_on_failure() {
+            if [[ -s "$old_manifest" && -n "$manifest_id" ]]; then
+              current_count="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -r --arg name "$manifest_name" '[.assets[] | select(.name == $name)] | length')"
+              if [[ "$current_count" == "0" ]]; then
+                gh release upload "$tag" "$old_manifest" --repo "$GITHUB_REPOSITORY" || true
+              fi
+            fi
+          }
+          trap restore_manifest_on_failure ERR
           source_repository="$(jq -r '.sourceRepository // "wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV"' "$old_manifest")"
           source_ref="$(jq -r '.sourceRef // .sourceCommit // "v1.2.0-existing-apk"' "$old_manifest")"
           source_commit="$(jq -r '.sourceCommit // .sourceRef // "v1.2.0-existing-apk"' "$old_manifest")"
@@ -78,6 +87,7 @@ jobs:
           cmp "$work/$manifest_name" "$work/downloaded/$manifest_name"
           [[ "$(stat -c '%s' "$apk")" == "$asset_size" ]]
           [[ "$(sha256sum "$apk" | awk '{print $1}')" == "$apk_sha256" ]]
+          trap - ERR
           echo "PASS: preserved v1.2.0 APK asset ID $apk_id unchanged; only manifest asset replaced and verified."
       - name: Remove temporary exact-source archive
         if: ${{ success() && inputs.source_archive_tag != '' }}
