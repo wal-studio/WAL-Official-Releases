@@ -1,0 +1,92 @@
+name: Repair existing WAL Android v1.2.0 manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_archive_tag:
+        description: Temporary exact-source archive tag to remove after repair
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wal-official-v120-manifest-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Set up Java 17 and Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4.0.4
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Verify preserved APK and replace only the v1.2.0 manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v1.2.0"
+          apk_name="WAL-Android-Launcher-1.2.0.apk"
+          manifest_name="WAL-Android-Launcher-1.2.0.release.json"
+          work="$RUNNER_TEMP/wal-v120-manifest-repair"
+          mkdir -p "$work" "$work/downloaded"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$apk_name" --dir "$work"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$manifest_name" --dir "$work"
+          apk="$work/$apk_name"
+          old_manifest="$work/$manifest_name"
+          test -s "$apk"
+          badging="$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk")"
+          grep -F "package: name='com.wayward.launcher.official' versionCode='1100' versionName='1.2.0'" <<< "$badging"
+          signing="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$apk")"
+          signer_sha1="$(awk 'tolower($0) ~ /signer #1 certificate sha-1 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(":", ""); print toupper($0) }' <<< "$signing")"
+          signer_sha256="$(awk 'tolower($0) ~ /signer #1 certificate sha-256 digest:/ { sub(/^.*digest:[[:space:]]*/, ""); gsub(":", ""); print tolower($0) }' <<< "$signing")"
+          [[ "$signer_sha1" == "D9BE7443EB247D27C958CC4250D7F5D1E078F740" ]]
+          [[ "$signer_sha256" =~ ^[0-9a-f]{64}$ ]]
+          apk_size="$(stat -c '%s' "$apk")"
+          apk_sha256="$(sha256sum "$apk" | awk '{print $1}')"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          apk_id="$(jq -r --arg name "$apk_name" '[.assets[] | select(.name == $name)] | if length == 1 then .[0].id else empty end' <<< "$release_json")"
+          manifest_id="$(jq -r --arg name "$manifest_name" '[.assets[] | select(.name == $name)] | if length == 1 then .[0].id else empty end' <<< "$release_json")"
+          [[ -n "$apk_id" && -n "$manifest_id" ]]
+          asset_size="$(jq -r --arg name "$apk_name" '.assets[] | select(.name == $name) | .size' <<< "$release_json")"
+          asset_digest="$(jq -r --arg name "$apk_name" '.assets[] | select(.name == $name) | .digest // empty' <<< "$release_json")"
+          [[ "$asset_size" == "$apk_size" ]]
+          [[ -z "$asset_digest" || "$asset_digest" == "sha256:$apk_sha256" ]]
+          source_repository="$(jq -r '.sourceRepository // "wal-studio/NO-EXTRA-BRANCHES-ANDROID-DEV"' "$old_manifest")"
+          source_ref="$(jq -r '.sourceRef // .sourceCommit // "v1.2.0-existing-apk"' "$old_manifest")"
+          source_commit="$(jq -r '.sourceCommit // .sourceRef // "v1.2.0-existing-apk"' "$old_manifest")"
+          jq -n --arg packageName "com.wayward.launcher.official" --arg versionName "1.2.0" --arg apkFile "$apk_name" --arg signerSha1 "$signer_sha1" --arg signerSha256 "$signer_sha256" --arg sha256 "$apk_sha256" --arg sourceRepository "$source_repository" --arg sourceRef "$source_ref" --arg sourceCommit "$source_commit" --argjson versionCode 1100 --argjson sizeBytes "$apk_size" '{packageName:$packageName,versionName:$versionName,versionCode:$versionCode,apkFile:$apkFile,sizeBytes:$sizeBytes,signerSha1:$signerSha1,signerSha256:$signerSha256,sha256:$sha256,sourceRepository:$sourceRepository,sourceRef:$sourceRef,sourceCommit:$sourceCommit}' > "$work/$manifest_name"
+          jq -e --arg sha "$apk_sha256" --argjson size "$apk_size" '.sha256 == $sha and .sizeBytes == $size and .apkFile == "WAL-Android-Launcher-1.2.0.apk" and .versionCode == 1100' "$work/$manifest_name" >/dev/null
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$manifest_id" >/dev/null
+          gh release upload "$tag" "$work/$manifest_name" --repo "$GITHUB_REPOSITORY"
+          repaired="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          repaired_apk_id="$(jq -r --arg name "$apk_name" '[.assets[] | select(.name == $name)] | if length == 1 then .[0].id else empty end' <<< "$repaired")"
+          repaired_manifest_count="$(jq -r --arg name "$manifest_name" '[.assets[] | select(.name == $name)] | length' <<< "$repaired")"
+          [[ "$repaired_apk_id" == "$apk_id" && "$repaired_manifest_count" == "1" ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$manifest_name" --dir "$work/downloaded"
+          cmp "$work/$manifest_name" "$work/downloaded/$manifest_name"
+          [[ "$(stat -c '%s' "$apk")" == "$asset_size" ]]
+          [[ "$(sha256sum "$apk" | awk '{print $1}')" == "$apk_sha256" ]]
+          echo "PASS: preserved v1.2.0 APK asset ID $apk_id unchanged; only manifest asset replaced and verified."
+      - name: Remove temporary exact-source archive
+        if: ${{ success() && inputs.source_archive_tag != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$SOURCE_ARCHIVE_TAG"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes
+          fi
+          if gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag" >/dev/null 2>&1; then
+            echo "Temporary source archive removed."
+          fi
