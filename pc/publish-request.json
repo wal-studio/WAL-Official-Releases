@@ -1,7 +1,7 @@
 {
-  "version": "1.0.2",
-  "sourceCommit": "69bb4d2babdd462b015be53184f484f7d01ac628",
-  "packageSha256": "df095888ecc97d0d34cedec226f49c2b0e870789e1c2d8828eee5bb380fde3f0",
+  "version": "1.0.3",
+  "sourceCommit": "d735020a2edfb7d634e4cf07ea2f13fc8472e134",
+  "packageSha256": "5f018935d7ab339d46bd70e85463ce7153659c7047cffb39f44baad72fa34dd9",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.2: fixes persistent ImageGen result retrieval, adds conflict-safe bidirectional ComfyUI model synchronization and metadata-based compatibility, repairs LoRA selection controls, and displays the executable version."
+  "changelog": "WAL PC Launcher 1.0.3: completes update-process recovery, preserves WAL-owned service lifecycle and external ComfyUI, improves HTTP stream diagnostics, synchronizes DualCLIPLoader state, and makes ImageGen requests idempotent across retries and restarts."
 }
