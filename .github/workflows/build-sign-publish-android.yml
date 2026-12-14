@@ -196,6 +196,7 @@ jobs:
           rm -f "$downloaded" "$headers"
           echo "PASS: Worker PUT acknowledgement, HEAD metadata and GET byte/SHA-256 match verified."
       - name: Upload verified 1.2.0 APK artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: WAL-Android-Official-1.2.0-work
@@ -216,10 +217,10 @@ jobs:
           apk="release-assets/WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.apk"
           manifest="release-assets/WAL-Android-Launcher-$WAL_OFFICIAL_VERSION_NAME.release.json"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" "$apk" "$manifest" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$tag" "$apk" "$manifest" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "WAL Android Launcher $WAL_OFFICIAL_VERSION_NAME" --notes "Official Android launcher release. Signed with the registered existing release certificate."
+            echo "Official release $tag already exists; refusing to overwrite its assets." >&2
+            exit 1
           fi
+          gh release create "$tag" "$apk" "$manifest" release-assets/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "WAL Android Launcher $WAL_OFFICIAL_VERSION_NAME" --notes "Official Android launcher release. Signed with the registered existing release certificate."
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size}]}'
 
       - name: Delete temporary source archive after successful build
