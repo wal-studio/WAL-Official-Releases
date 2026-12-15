@@ -80,7 +80,7 @@ jobs:
 
       - name: Verify NAI Image Studio settings dominate game settings
         working-directory: source
-        run: bun test app/src/main/assets/imagegen-backend/wayward-imagegen/src/nai/client.test.ts
+        run: bun test ci-tests/nai-client.test.ts
 
       - name: Set up Java 17 and Android SDK
         uses: actions/setup-java@v4
