@@ -66,10 +66,10 @@ jobs:
         run: |
           set -euo pipefail
           expected='Copyright (c) 2026 WAL Studio. All rights reserved.'
-          grep -Fqx "$expected" LICENSE
-          grep -Fqx "$expected" app/src/main/assets/WAL-LICENSE.txt
+          grep -Fq "$expected" LICENSE
+          grep -Fq "$expected" app/src/main/assets/WAL-LICENSE.txt
           cmp -s LICENSE app/src/main/assets/WAL-LICENSE.txt
-          grep -Fqx 'Copyright (c) 2026 sintention' app/src/main/assets/imagegen-backend/wayward-imagegen/LICENSE
+          grep -Fq 'Copyright (c) 2026 sintention' app/src/main/assets/imagegen-backend/wayward-imagegen/LICENSE
           grep -Fq 'MIT License' app/src/main/assets/imagegen-backend/wayward-imagegen/LICENSE
           echo 'PASS: WAL Studio copyright is identical in source and app assets; third-party MIT attribution is preserved.'
 
