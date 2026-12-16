@@ -226,11 +226,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           rm -f "$downloaded" "$headers"
           echo "PASS: Worker PUT acknowledgement, HEAD metadata and GET byte/SHA-256 match verified."
-      - name: Upload verified 1.2.2 APK artifact
+      - name: Upload verified Official APK artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: WAL-Android-Official-1.2.2-work
+          name: WAL-Android-Official-${{ inputs.version_name }}-work
           path: |
             release-assets/WAL-Android-Launcher-1.2.2.apk
             release-assets/SHA256SUMS.txt
