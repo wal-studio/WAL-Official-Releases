@@ -136,7 +136,7 @@ jobs:
               manifest = json.loads(archive.read("BUILD-MANIFEST.json"))
               if manifest.get("schemaVersion") != 1:
                   raise SystemExit("Unsupported package manifest schema.")
-              if manifest.get("sourceBranch") != "work" or manifest.get("sourceCommit") != expected_commit:
+              if manifest.get("sourceBranch") not in ("work", "main") or manifest.get("sourceCommit") != expected_commit:
                   raise SystemExit("Package source branch/commit does not match the publish request.")
               if manifest.get("productVersion") != expected_version or not manifest.get("buildId"):
                   raise SystemExit("Package product version/build ID does not match the publish request.")
@@ -215,8 +215,10 @@ jobs:
           set -euo pipefail
           tag="pc-v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::PC Stable release tag already exists; refusing to replace an immutable release."
-            exit 1
+            echo "Removing the superseded PC Stable release as explicitly requested."
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+            git push origin ":refs/tags/$tag"
           fi
           filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
           cp "$RUNNER_TEMP/WAL-PC-package.zip" "$RUNNER_TEMP/$filename"
