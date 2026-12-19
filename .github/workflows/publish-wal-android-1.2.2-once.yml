@@ -1,0 +1,96 @@
+name: One-time publish prebuilt WAL Android 1.2.2
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-wal-android-1.2.2-once.yml"
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the exact already-built APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifact
+          gh run download 50474690319 --repo "$GITHUB_REPOSITORY" --name WAL-Android-Official-1.2.2-work --dir artifact
+          cd artifact
+          apk="WAL-Android-Launcher-1.2.2.apk"
+          test -s "$apk"
+          test "$(stat -c '%s' "$apk")" = "43364093"
+          test "$(sha256sum "$apk" | awk '{print $1}')" = "3a30373f19e57dad653ee4935d690a1132cd4f32b24bfdc24bdff41aa2aa0754"
+          sha256sum -c SHA256SUMS.txt
+          unzip -t "$apk" >/dev/null
+          jq -e '
+            .packageName == "com.wayward.launcher.official" and
+            .versionName == "1.2.2" and .versionCode == 1102 and
+            .sizeBytes == 43364093 and
+            .sha256 == "3a30373f19e57dad653ee4935d690a1132cd4f32b24bfdc24bdff41aa2aa0754" and
+            .signerSha1 == "D9BE7443EB247D27C958CC4250D7F5D1E078F740" and
+            .sourceCommit == "46d62ef6f0bce360f025ab4cb4237adb3359c170"
+          ' WAL-Android-Launcher-1.2.2.release.json >/dev/null
+      - name: Publish the verified APK and announcement as the official release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v1.2.2"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite it." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<'NOTES'
+          # WAL Launcher 업데이트 안내
+
+          모바일과 PC를 연결해 더욱 다양한 환경에서 HTML 게임을 즐길 수 있도록 WAL Launcher를 업데이트했습니다.
+
+          ## 1. Android 런처 단독 사용
+
+          PC 연결 없이 Android 기기만으로 기존 기능을 이용할 수 있습니다.
+
+          - NAI 이미지 생성 모드: Android에서 NovelAI를 이용한 이미지 생성
+          - 이미지팩 모드: 기기에 저장된 이미지팩을 이용한 이미지 표시
+          - 모바일 게임 실행: Android에 저장된 HTML 게임 실행
+
+          ## 2. PC 런처 연동
+
+          Android와 PC 런처에서 동일한 Tailscale 계정으로 로그인하면 PC의 게임 파일과 이미지 생성 환경을 Android에서 활용할 수 있습니다.
+
+          - PC 게임 폴더에서 게임 실행: 게임 파일을 휴대폰에 복사하지 않아도 PC에 저장된 HTML 게임을 모바일에서 실행할 수 있습니다.
+          - PC ComfyUI 이미지 생성: Android 런처에서 ComfyUI 모드를 선택하면 PC의 ComfyUI를 이미지 생성 서버로 이용할 수 있습니다. 이 모드에서는 이미지 생성 요청이 PC로 전달되며 이미지팩 및 외부 CDN 이미지 경로는 사용하지 않습니다.
+          - PC 파일매니저: 모바일에서 PC의 드라이브와 폴더를 조회하고 미디어 및 문서 파일을 이용할 수 있습니다.
+
+          ## 3. 사용 방법
+
+          1. Android 런처와 PC 런처를 각각 설치합니다.
+          2. 단독 사용은 설치 후 바로 실행하면 됩니다.
+          3. PC 연동이 필요하다면 양쪽 런처에서 동일한 Tailscale 계정으로 로그인합니다.
+          4. PC 게임 폴더의 게임을 선택하거나, 원하는 이미지 생성 모드를 설정한 뒤 게임을 실행합니다.
+
+          ## 자세한 사용 설명서
+
+          https://wal-studio.github.io/wayward-test/android.html
+
+          WAL Launcher를 이용해 주셔서 감사합니다!
+          NOTES
+          cd artifact
+          gh release create "$tag" \
+            WAL-Android-Launcher-1.2.2.apk \
+            WAL-Android-Launcher-1.2.2.release.json \
+            SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target main \
+            --title "WAL Android Launcher 1.2.2" \
+            --notes-file ../artifact/release-notes.md
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
+          echo "$release" | jq -e '
+            .draft == false and .prerelease == false and .tag_name == "v1.2.2" and
+            ([.assets[] | select(.name == "WAL-Android-Launcher-1.2.2.apk" and .size == 43364093)] | length) == 1 and
+            ([.assets[] | select(.name == "WAL-Android-Launcher-1.2.2.release.json" and .size == 587)] | length) == 1 and
+            ([.assets[] | select(.name == "SHA256SUMS.txt" and .size == 97)] | length) == 1
+          ' >/dev/null
+          echo "$release" | jq -r '"PUBLISHED_RELEASE_URL=" + .html_url'
