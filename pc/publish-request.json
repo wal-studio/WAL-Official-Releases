@@ -1,7 +1,7 @@
 {
   "version": "1.0.5",
-  "sourceCommit": "5f7c61bf16bf726e1960e37410cc634b6d751bd5",
-  "packageSha256": "4524cb9113734f9668ababb865f5277aa5ec6bd7e6917e87ff16f7051f51eeee",
+  "sourceCommit": "5636bff1973f127dd66a913a02c554ac1fa12483",
+  "packageSha256": "026992fcf75b60d88073bd84686d253a47df3422cd6d6e706861de2d053a1e3b",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.5: hardens ImageGen request fingerprinting, durable Batch idempotency and recovery, submission ambiguity handling, and result SHA-256 consistency."
+  "changelog": "WAL PC Launcher 1.0.5: preserves the Tailscale Login action state when the sidecar reports that authentication is required, returning the UI to needs-login instead of a generic error."
 }
