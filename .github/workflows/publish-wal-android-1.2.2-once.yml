@@ -85,7 +85,7 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target main \
             --title "WAL Android Launcher 1.2.2" \
-            --notes-file ../artifact/release-notes.md
+            --notes-file ../release-notes.md
           release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
           echo "$release" | jq -e '
             .draft == false and .prerelease == false and .tag_name == "v1.2.2" and
