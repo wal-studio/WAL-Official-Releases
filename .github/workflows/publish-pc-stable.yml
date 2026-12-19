@@ -215,10 +215,8 @@ jobs:
           set -euo pipefail
           tag="pc-v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Removing the superseded PC Stable release as explicitly requested."
-            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
-          elif git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-            git push origin ":refs/tags/$tag"
+            echo "::error::PC Stable release tag already exists; refusing to replace an immutable release."
+            exit 1
           fi
           filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
           cp "$RUNNER_TEMP/WAL-PC-package.zip" "$RUNNER_TEMP/$filename"
