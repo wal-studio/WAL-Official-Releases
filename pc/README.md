@@ -18,3 +18,7 @@ Stable Windows x64 manifest path:
 `pc/stable/win-x64/manifest.json`
 
 Detached signature is distributed as base64 text at `pc/stable/win-x64/manifest.sig.b64`; the decoded 64-byte Ed25519 signature is over the exact manifest file bytes, without JSON reserialization.
+
+## PC build manifest compatibility
+
+`BUILD-MANIFEST.json` keeps `sourceBranch: "work"` as a legacy compatibility value so the installed 1.0.5 updater can accept the next signed package. The actual Git ref is recorded separately in `sourceRef` (for example, `refs/heads/main`) and the full `sourceCommit` remains mandatory. The publisher validates all three fields; 1.0.6+ clients validate the actual ref as well. Do not interpret the legacy `sourceBranch` field as the actual build branch.

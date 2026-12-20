@@ -136,8 +136,10 @@ jobs:
               manifest = json.loads(archive.read("BUILD-MANIFEST.json"))
               if manifest.get("schemaVersion") != 1:
                   raise SystemExit("Unsupported package manifest schema.")
-              if manifest.get("sourceBranch") not in ("work", "main") or manifest.get("sourceCommit") != expected_commit:
-                  raise SystemExit("Package source branch/commit does not match the publish request.")
+              if (manifest.get("sourceBranch") != "work"
+                  or manifest.get("sourceRef") not in ("refs/heads/work", "refs/heads/main")
+                  or manifest.get("sourceCommit") != expected_commit):
+                  raise SystemExit("Package compatibility branch, actual source ref, or commit does not match the publish request.")
               if manifest.get("productVersion") != expected_version or not manifest.get("buildId"):
                   raise SystemExit("Package product version/build ID does not match the publish request.")
               files = manifest.get("files")
