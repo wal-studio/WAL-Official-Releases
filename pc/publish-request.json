@@ -1,7 +1,7 @@
 {
-  "version": "1.0.5",
-  "sourceCommit": "5636bff1973f127dd66a913a02c554ac1fa12483",
-  "packageSha256": "026992fcf75b60d88073bd84686d253a47df3422cd6d6e706861de2d053a1e3b",
+  "version": "1.0.6",
+  "sourceCommit": "2730c8a6b9b05c52e69228cdfd5b6c7cba6141e6",
+  "packageSha256": "243eff32dca13f58df9c304a3db49febc783d1ef187c076d3b5fe2dcf3701a1b",
   "channel": "stable",
-  "changelog": "WAL PC Launcher 1.0.5: preserves the Tailscale Login action state when the sidecar reports that authentication is required, returning the UI to needs-login instead of a generic error."
+  "changelog": "WAL PC Launcher 1.0.6: closes the Tailscale Agent Job Object startup race and confirms the fixed-port 8765 forward listener lifecycle through explicit Agent acknowledgements. Preserves the Android-compatible Host SSE contract and independent local service lifecycle."
 }
