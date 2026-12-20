@@ -77,10 +77,16 @@ jobs:
               raise SystemExit("Only Stable packages may be published by this workflow.")
           if len(request["changelog"]) > 4000:
               raise SystemExit("PC changelog exceeds the 4000-character limit.")
+          replace_existing = request.get("replaceExistingRelease", False)
+          if not isinstance(replace_existing, bool):
+              raise SystemExit("replaceExistingRelease must be a boolean.")
+          if replace_existing and request["version"] != "1.0.6":
+              raise SystemExit("The one-time replacement permission is restricted to PC 1.0.6.")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
               output.write(f"version={request['version']}\n")
               output.write(f"source_commit={request['sourceCommit']}\n")
               output.write(f"package_sha={request['packageSha256']}\n")
+              output.write(f"replace_existing={'true' if replace_existing else 'false'}\n")
           PY
 
       - name: Download exact PC package from the OIDC-protected artifact store
@@ -209,16 +215,32 @@ jobs:
           echo "signature_path=$RUNNER_TEMP/manifest.sig.b64" >> "$GITHUB_OUTPUT"
           echo "manifest signing and detached signature verification succeeded."
 
-      - name: Publish immutable versioned PC Stable release
+      - name: Publish versioned PC Stable release
         shell: bash
         env:
           VERSION: ${{ steps.request.outputs.version }}
+          REPLACE_EXISTING: ${{ steps.request.outputs.replace_existing }}
         run: |
           set -euo pipefail
           tag="pc-v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::PC Stable release tag already exists; refusing to replace an immutable release."
-            exit 1
+            if [[ "$REPLACE_EXISTING" != "true" || "$VERSION" != "1.0.6" ]]; then
+              echo "::error::PC Stable release tag already exists; replacement was not explicitly authorized for this version."
+              exit 1
+            fi
+            old_dir="$RUNNER_TEMP/retired-pc-1.0.6"
+            mkdir -p "$old_dir"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern manifest.json --dir "$old_dir"
+            python - "$old_dir/manifest.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          old = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if old.get("version") != "1.0.6" or old.get("sourceCommit") != "2730c8a6b9b05c52e69228cdfd5b6c7cba6141e6":
+              raise SystemExit("Refusing to retire a release other than the known superseded PC 1.0.6 package.")
+          print("SUPERSEDED_PC_1_0_6_MANIFEST_CONFIRMED")
+          PY
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            echo "SUPERSEDED_PC_1_0_6_RELEASE_RETIRED=$tag"
           fi
           filename="WAL-PC-Launcher-$VERSION-win-x64.zip"
           cp "$RUNNER_TEMP/WAL-PC-package.zip" "$RUNNER_TEMP/$filename"
