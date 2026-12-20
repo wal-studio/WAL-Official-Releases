@@ -1,0 +1,100 @@
+name: Roll back WAL PC Stable to the previous signed release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pc/rollback-request.json'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wal-pc-stable-rollback
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout official release repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Verify exact rollback target and current defective stable manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          request = json.loads(Path("pc/rollback-request.json").read_text(encoding="utf-8"))
+          current = json.loads(Path("pc/stable/win-x64/manifest.json").read_text(encoding="utf-8"))
+          if request != {
+              "action": "rollback-pc-stable",
+              "fromVersion": "1.0.6",
+              "fromSourceCommit": "2730c8a6b9b05c52e69228cdfd5b6c7cba6141e6",
+              "toVersion": "1.0.5"
+          }:
+              raise SystemExit("Rollback request does not match the explicitly authorized 1.0.6 -> 1.0.5 operation.")
+          if current.get("version") != "1.0.6" or current.get("sourceCommit") != request["fromSourceCommit"]:
+              raise SystemExit("Current stable manifest is not the exact known defective 1.0.6 release; refusing rollback.")
+          print("PC_STABLE_ROLLBACK_GUARD=PASS")
+          PY
+
+      - name: Download and cryptographically verify the previous 1.0.5 release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pc-1.0.5"
+          gh release download pc-v1.0.5 --repo "$GITHUB_REPOSITORY" \
+            --pattern manifest.json --pattern manifest.sig.b64 \
+            --pattern WAL-PC-Launcher-1.0.5-win-x64.zip \
+            --dir "$RUNNER_TEMP/pc-1.0.5"
+          python - "$RUNNER_TEMP/pc-1.0.5/manifest.json" "$RUNNER_TEMP/pc-1.0.5/WAL-PC-Launcher-1.0.5-win-x64.zip" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          manifest_path, package_path = map(Path, sys.argv[1:])
+          m = json.loads(manifest_path.read_text(encoding="utf-8"))
+          package = package_path.read_bytes()
+          if m.get("version") != "1.0.5" or m.get("channel") != "stable" or m.get("productId") != "wal.pc.launcher":
+              raise SystemExit("The previous release manifest is not the expected WAL PC Stable 1.0.5 manifest.")
+          if m.get("downloadUrl") != "https://github.com/wal-studio/WAL-Official-Releases/releases/download/pc-v1.0.5/WAL-PC-Launcher-1.0.5-win-x64.zip":
+              raise SystemExit("The 1.0.5 manifest download URL does not point to the immutable 1.0.5 release asset.")
+          if len(package) != m.get("fileSize") or hashlib.sha256(package).hexdigest() != m.get("sha256"):
+              raise SystemExit("The previous 1.0.5 package size or SHA-256 does not match its signed manifest.")
+          print("PC_1_0_5_PACKAGE_SHA256=" + m["sha256"])
+          print("PC_1_0_5_SOURCE_COMMIT=" + m["sourceCommit"])
+          print("PC_1_0_5_PACKAGE_AND_MANIFEST=PASS")
+          PY
+          base64 -d "$RUNNER_TEMP/pc-1.0.5/manifest.sig.b64" > "$RUNNER_TEMP/pc-1.0.5/manifest.sig"
+          openssl pkeyutl -verify -rawin -pubin -inkey pc/keys/ed25519-public.pem \
+            -in "$RUNNER_TEMP/pc-1.0.5/manifest.json" \
+            -sigfile "$RUNNER_TEMP/pc-1.0.5/manifest.sig"
+          echo "PC_1_0_5_ED25519_SIGNATURE=PASS"
+
+      - name: Restore the exact signed 1.0.5 manifest and retire defective 1.0.6
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/pc-1.0.5/manifest.json" pc/stable/win-x64/manifest.json
+          cp "$RUNNER_TEMP/pc-1.0.5/manifest.sig.b64" pc/stable/win-x64/manifest.sig.b64
+          rm pc/rollback-request.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add pc/stable/win-x64/manifest.json pc/stable/win-x64/manifest.sig.b64 pc/rollback-request.json
+          git commit -m "release(pc): roll Stable back to signed 1.0.5"
+          git push origin main
+          echo "PC_STABLE_MANIFEST_RESTORED=1.0.5"
+          gh release delete pc-v1.0.6 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          echo "DEFECTIVE_PC_1_0_6_RELEASE_RETIRED=PASS"
+          gh release view pc-v1.0.5 --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isPrerelease
+          if gh release view pc-v1.0.6 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Defective 1.0.6 release still exists after retirement."
+            exit 1
+          fi
+          echo "PC_STABLE_ROLLBACK_COMPLETE=PASS"
