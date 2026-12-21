@@ -177,6 +177,7 @@ jobs:
 
       - name: Upload versioned APK to Worker and verify direct download
         shell: bash
+        continue-on-error: true
         env:
           WAL_APK_DROP_BASE: https://wayward-apk-drop-20261202.trpgengine1.workers.dev
         run: |
@@ -223,6 +224,15 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           rm -f "$downloaded" "$headers"
           echo "PASS: Worker PUT acknowledgement, HEAD metadata and GET byte/SHA-256 match verified."
+      - name: Preserve artifact metadata when Worker is unavailable
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -s release-assets/APK_DOWNLOAD_URLS.txt ]]; then
+            printf 'Worker direct URL unavailable; use verified GitHub Actions artifact %s\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > release-assets/APK_DOWNLOAD_URLS.txt
+          fi
+
       - name: Upload verified Official APK artifact
         uses: actions/upload-artifact@v4
         with:
