@@ -265,7 +265,7 @@ jobs:
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size}]}'
 
       - name: Delete temporary source archive after successful build
-        if: ${{ success() && env.SOURCE_ARCHIVE_TAG != '' }}
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && env.SOURCE_ARCHIVE_TAG != '' }}
         continue-on-error: true
         shell: bash
         run: |
