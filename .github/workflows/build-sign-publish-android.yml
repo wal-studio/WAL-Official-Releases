@@ -240,11 +240,11 @@ jobs:
       - name: Upload verified Official APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WAL-Android-Official-${{ inputs.version_name }}-work
+          name: WAL-Android-Official-${{ env.WAL_OFFICIAL_VERSION_NAME }}-work
           path: |
-            release-assets/WAL-Android-Launcher-${{ inputs.version_name }}.apk
+            release-assets/WAL-Android-Launcher-${{ env.WAL_OFFICIAL_VERSION_NAME }}.apk
             release-assets/SHA256SUMS.txt
-            release-assets/WAL-Android-Launcher-${{ inputs.version_name }}.release.json
+            release-assets/WAL-Android-Launcher-${{ env.WAL_OFFICIAL_VERSION_NAME }}.release.json
             release-assets/APK_DOWNLOAD_URLS.txt
           if-no-files-found: error
           retention-days: 90
