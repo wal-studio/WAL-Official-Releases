@@ -36,7 +36,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: wal-official-signed-release
+  group: wal-official-signed-release-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -152,7 +152,7 @@ jobs:
 
       - name: Build Official APK from selected source ref
         working-directory: source
-        run: gradle --no-daemon clean assembleOfficial
+        run: gradle --no-daemon assembleOfficial
 
       - name: Verify package, version and official signing certificate
         working-directory: source
