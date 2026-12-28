@@ -1,4 +1,5 @@
 name: One-time publish approved WAL Android 1.2.4
+# This workflow publishes the previously verified immutable 1.2.4 APK artifact.
 
 on:
   push:
