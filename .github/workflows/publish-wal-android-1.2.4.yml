@@ -15,60 +15,53 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Download and verify the already-built APK artifact
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p artifact
-          gh run download 52347329484 --repo "$GITHUB_REPOSITORY" --name WAL-Android-Official-1.2.4-work --dir artifact
-          cd artifact
-          apk='WAL-Android-Launcher-1.2.4.apk'
-          manifest='WAL-Android-Launcher-1.2.4.release.json'
-          test -s "$apk" && test -s "$manifest" && test -s SHA256SUMS.txt
-          test "$(stat -c '%s' "$apk")" = '44318907'
-          test "$(sha256sum "$apk" | awk '{print $1}')" = '86a7224d190de202c8e64a5c4b4dd8633be4db596adb3727e2bf4b351a89d631'
-          sha256sum --check SHA256SUMS.txt
-          jq -e '.packageName == "com.wayward.launcher.official" and .versionName == "1.2.4" and .versionCode == 1104 and .sourceCommit == "fefc89809f5f491334a199d4a29cc95394b7460e" and .sha256 == "86a7224d190de202c8e64a5c4b4dd8633be4db596adb3727e2bf4b351a89d631" and .sizeBytes == 44318907 and .signerSha1 == "D9BE7443EB247D27C958CC4250D7F5D1E078F740" and .signerSha256 == "f3ca95ad6c6c7d192327c88f82b59e53b2c9897c455a0f0bef2eafcf29a8d754"' "$manifest" >/dev/null
-      - name: Publish approved APK, manifest, checksum and exact announcement
+      - name: Publish the approved verified artifact and verify its public download
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           tag='v1.2.4'
+          apk='WAL-Android-Launcher-1.2.4.apk'
+          manifest='WAL-Android-Launcher-1.2.4.release.json'
+          expected_sha='86a7224d190de202c8e64a5c4b4dd8633be4db596adb3727e2bf4b351a89d631'
+          mkdir -p artifact published-download
+          gh run download 52347329484 --repo "$GITHUB_REPOSITORY" --name WAL-Android-Official-1.2.4-work --dir artifact
+          cd artifact
+          test -s "$apk" && test -s "$manifest" && test -s SHA256SUMS.txt
+          test "$(stat -c '%s' "$apk")" = '44318907'
+          test "$(sha256sum "$apk" | awk '{print $1}')" = "$expected_sha"
+          sha256sum --check SHA256SUMS.txt
+          jq -e --arg sha "$expected_sha" '.packageName == "com.wayward.launcher.official" and .versionName == "1.2.4" and .versionCode == 1104 and .sourceCommit == "fefc89809f5f491334a199d4a29cc95394b7460e" and .sourceRef == "fefc89809f5f491334a199d4a29cc95394b7460e" and .sha256 == $sha and .sizeBytes == 44318907 and .signerSha1 == "D9BE7443EB247D27C958CC4250D7F5D1E078F740" and .signerSha256 == "f3ca95ad6c6c7d192327c88f82b59e53b2c9897c455a0f0bef2eafcf29a8d754"' "$manifest" >/dev/null
+          cd ..
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag already exists; refusing to overwrite it." >&2
             exit 1
           fi
-          cat > release-notes.md <<'NOTES'
-WAL 런처 1.2.4 업데이트 안내
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          WAL 런처 1.2.4 업데이트 안내
 
-더 안정적인 이미지 출력과 개선된 이미지 생성을 위해 WAL 런처가 업데이트되었습니다.
+          더 안정적인 이미지 출력과 개선된 이미지 생성을 위해 WAL 런처가 업데이트되었습니다.
 
-**주요 개선 사항**
+          **주요 개선 사항**
 
-- **PC 폴더 세션 이미지팩 개선**
-  PC 폴더를 등록해 실행한 게임에서도 이미지팩이 정상적으로 표시되도록 개선했습니다.
-- **Comfy AI 이미지 생성 개선**
-  이미지 생성과 게임 내 결과 이미지 표시가 더욱 원활하도록 개선했습니다.
-- **NovelAI 이미지 생성 개선 및 추가 확인 안내**
-  프롬프트 전달 부분을 개선했습니다. 다만 아직 모든 환경에서 정상 작동하는지 충분히 검증되지 않았습니다. 사용 중 문제가 발생하면 진단을 전송하고 댓글로 알려주세요. 보내주신 내용을 확인해 빠르게 개선하겠습니다.
+          - **PC 폴더 세션 이미지팩 개선**
+            PC 폴더를 등록해 실행한 게임에서도 이미지팩이 정상적으로 표시되도록 개선했습니다.
+          - **Comfy AI 이미지 생성 개선**
+            이미지 생성과 게임 내 결과 이미지 표시가 더욱 원활하도록 개선했습니다.
+          - **NovelAI 이미지 생성 개선 및 추가 확인 안내**
+            프롬프트 전달 부분을 개선했습니다. 다만 아직 모든 환경에서 정상 작동하는지 충분히 검증되지 않았습니다. 사용 중 문제가 발생하면 진단을 전송하고 댓글로 알려주세요. 보내주신 내용을 확인해 빠르게 개선하겠습니다.
 
-여러분의 제보는 WAL 런처를 개선하는 데 큰 도움이 됩니다. 감사합니다.
-NOTES
-          gh release create "$tag" "$apk" "$manifest" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target main --title 'WAL Android Launcher 1.2.4' --notes-file release-notes.md
-      - name: Verify public release and exact APK download
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v1.2.4")"
+          여러분의 제보는 WAL 런처를 개선하는 데 큰 도움이 됩니다. 감사합니다.
+          NOTES
+          gh release create "$tag" "artifact/$apk" "artifact/$manifest" artifact/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target main --title 'WAL Android Launcher 1.2.4' --notes-file "$RUNNER_TEMP/release-notes.md"
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
           echo "$release" | jq -e '.draft == false and .prerelease == false and .tag_name == "v1.2.4" and .name == "WAL Android Launcher 1.2.4" and ([.assets[] | select(.name == "WAL-Android-Launcher-1.2.4.apk" and .size == 44318907)] | length) == 1 and ([.assets[] | select(.name == "WAL-Android-Launcher-1.2.4.release.json" and .size == 587)] | length) == 1 and ([.assets[] | select(.name == "SHA256SUMS.txt" and .size == 97)] | length) == 1' >/dev/null
-          mkdir -p published-download
-          curl --fail --location --silent --show-error 'https://github.com/wal-studio/WAL-Official-Releases/releases/download/v1.2.4/WAL-Android-Launcher-1.2.4.apk' --output published-download/WAL-Android-Launcher-1.2.4.apk
-          test "$(stat -c '%s' published-download/WAL-Android-Launcher-1.2.4.apk)" = '44318907'
-          echo '86a7224d190de202c8e64a5c4b4dd8633be4db596adb3727e2bf4b351a89d631  published-download/WAL-Android-Launcher-1.2.4.apk' | sha256sum --check -
-          echo "$release" | jq -r '.html_url'
+          curl --fail --location --silent --show-error "https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$apk" --output "published-download/$apk"
+          test "$(stat -c '%s' "published-download/$apk")" = '44318907'
+          echo "$expected_sha  published-download/$apk" | sha256sum --check -
+          echo "$release" | jq -r '"PUBLISHED_RELEASE_URL=" + .html_url'
+          workflow_path='.github/workflows/publish-wal-android-1.2.4.yml'
+          workflow_sha="$(gh api "repos/$GITHUB_REPOSITORY/contents/$workflow_path?ref=main" --jq .sha)"
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/contents/$workflow_path" -f message='Remove one-time WAL 1.2.4 publication workflow' -f sha="$workflow_sha" -f branch='main'
+          echo 'One-time publication workflow removed.'
