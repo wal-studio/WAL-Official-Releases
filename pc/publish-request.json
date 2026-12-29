@@ -1,7 +1,7 @@
 {
   "version": "1.0.6",
-  "sourceCommit": "9df36e1075472f6d771cc396f875b9712aead76e",
-  "packageSha256": "03f90e09ba04f9ec8a07de099da850ef81163e30eb35058dbc272290a851e585",
+  "sourceCommit": "25f38c44a6199dc6d53118a44a67e96a51d0123f",
+  "packageSha256": "3f91fd4aa2510be253d829eb2059e838c12aa17eeccee111e069e4a9af7b6c65",
   "channel": "stable",
   "changelog": "WAL PC Launcher 1.0.6: PC Server Games 폴더 제공, 명시된 서버 실행 및 Tailscale 포트 연결을 추가했습니다."
 }
