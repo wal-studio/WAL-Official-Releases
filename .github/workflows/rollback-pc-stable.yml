@@ -37,7 +37,7 @@ jobs:
           if request != {
               "action": "rollback-pc-stable",
               "fromVersion": "1.0.6",
-              "fromSourceCommit": "2730c8a6b9b05c52e69228cdfd5b6c7cba6141e6",
+              "fromSourceCommit": "25f38c44a6199dc6d53118a44a67e96a51d0123f",
               "toVersion": "1.0.5"
           }:
               raise SystemExit("Rollback request does not match the explicitly authorized 1.0.6 -> 1.0.5 operation.")
