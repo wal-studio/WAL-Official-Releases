@@ -1,0 +1,6 @@
+{
+  "action": "rollback-pc-stable",
+  "fromVersion": "1.0.6",
+  "fromSourceCommit": "25f38c44a6199dc6d53118a44a67e96a51d0123f",
+  "toVersion": "1.0.5"
+}
